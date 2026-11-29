@@ -44,7 +44,9 @@ jobs:
   # No live key, wallet extension, or public RPC is required.
   playwright-matrix-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # 93 specs x 3 browser projects, so the step needs more than the hour a
+    # serial run (playwright.config.ts uses workers: 1 under CI) would take.
+    timeout-minutes: 90
     env:
       CI: true
     steps:
@@ -75,7 +77,14 @@ jobs:
       # Trace, video, and screenshot modes are configured in
       # playwright.config.ts, which is the only place Playwright reads them.
       - name: Run Playwright matrix tests
-        run: pnpm exec playwright test --project=chromium --project=firefox --project=webkit
+        # --workers overrides the CI default of 1 in playwright.config.ts; the
+        # specs are fully parallel and mock their own wallet/network state.
+        # The github reporter turns failures into check annotations.
+        run: >
+          pnpm exec playwright test
+          --project=chromium --project=firefox --project=webkit
+          --workers=2
+          --reporter=list,github,html
 
       # Upload test artifacts only on final failure across any browser
       - name: Upload Playwright report
