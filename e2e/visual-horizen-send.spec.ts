@@ -39,6 +39,7 @@ for (const theme of ['light', 'dark'] as const) {
         await expect(page.getByText('Confirming...', { exact: true })).toBeVisible();
       } else if (mode === 'success') {
         await expect(page.getByText('Transfer Complete', { exact: true })).toBeVisible();
+        await expect(page.getByText('Previous transfer awaiting confirmation')).toBeHidden();
         await expect(page.locator(`a[href*="${MOCK_EVM_TX_HASH}"]`)).toBeVisible();
       } else {
         await expect(page.getByRole('alert')).toContainText('User rejected transaction signing');
@@ -46,6 +47,8 @@ for (const theme of ['light', 'dark'] as const) {
 
       await captureVisual(page, `horizen-send-${mode}-${theme}`, [
         visualMasks.transactionHash(page),
+        visualMasks.stealthAddress(page),
+        visualMasks.ephemeralKey(page),
       ]);
     });
   }

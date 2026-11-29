@@ -32,6 +32,16 @@ const DESKTOP_HEADER_BREAKPOINT = 1280;
 
 export const visualMasks = {
   transactionHash: (page: Page) => page.locator('a[href*="/tx/"]'),
+  stealthAddress: (page: Page) =>
+    page
+      .locator('span')
+      .filter({ hasText: /^\s*stealth address\s*$/i })
+      .locator('xpath=following-sibling::*[1]'),
+  ephemeralKey: (page: Page) =>
+    page
+      .locator('span')
+      .filter({ hasText: /^\s*ephemeral public key\s*$/i })
+      .locator('xpath=following-sibling::*[1]'),
   vaultDepositId: (page: Page) => page.getByText(DEPOSIT_ID, { exact: true }),
 };
 

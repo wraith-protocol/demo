@@ -53,6 +53,8 @@ for (const theme of ['light', 'dark'] as const) {
 
       await captureVisual(page, `solana-send-${mode}-${theme}`, [
         visualMasks.transactionHash(page),
+        visualMasks.stealthAddress(page),
+        visualMasks.ephemeralKey(page),
       ]);
     });
   }
