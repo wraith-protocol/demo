@@ -393,7 +393,11 @@ export function SolanaSend() {
             </div>
           </div>
 
-          {error && <p className="text-sm text-error">{error}</p>}
+          {error && (
+            <p role="alert" className="min-w-0 break-words text-sm text-error">
+              {error}
+            </p>
+          )}
 
           <button
             onClick={handleSend}
@@ -414,7 +418,11 @@ export function SolanaSend() {
               <span className="inline-block h-1.5 w-1.5 animate-pulse bg-primary"></span>
             )}
             <span className="font-heading text-xs font-semibold uppercase tracking-widest text-on-surface">
-              {isSuccess ? t('common.transferComplete') : t('common.pending')}
+              {error
+                ? t('common.transactionFailed')
+                : isSuccess
+                  ? t('common.transferComplete')
+                  : t('common.pending')}
             </span>
           </div>
 
@@ -468,7 +476,6 @@ export function SolanaSend() {
           {pendingTransfer && !txHash && (
             <>
               <IntentSummary intent={pendingTransfer.intent} />
-              {error && <p className="text-sm text-error">{error}</p>}
               <div className="flex gap-2">
                 <button
                   onClick={reset}
@@ -488,7 +495,11 @@ export function SolanaSend() {
             </>
           )}
 
-          {!pendingTransfer && error && <p className="text-sm text-error">{error}</p>}
+          {!pendingTransfer && error && (
+            <p role="alert" className="min-w-0 break-words text-sm text-error">
+              {error}
+            </p>
+          )}
 
           {!isSuccess && !txHash && !pendingTransfer && !pending.blocked && error && (
             <button
