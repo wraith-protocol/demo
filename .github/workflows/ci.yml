@@ -64,8 +64,10 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # playwright.config.ts starts a `vite preview` server for the PWA project
-      # alongside the dev server, so a production build must exist first.
+      # playwright.config.ts runs the whole matrix against `vite preview`, so
+      # the production build it serves has to exist first. This also keeps the
+      # run off the dev server, which compiles each lazy route chunk on first
+      # request and starved specs of their whole timeout.
       - run: pnpm build
 
       - name: Install Playwright browsers

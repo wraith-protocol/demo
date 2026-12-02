@@ -1,9 +1,9 @@
 import {
   Component,
   lazy,
-  useMemo,
   type ComponentType,
   type ErrorInfo,
+  type LazyExoticComponent,
   type ReactNode,
 } from 'react';
 
@@ -18,17 +18,38 @@ interface RouteErrorBoundaryState {
 export type PageLoader = () => Promise<{ default: ComponentType }>;
 
 /**
- * Renders a lazy-loaded page. The lazy() component is built here, inside
- * render, rather than once at module scope (as App.tsx's routes used to do):
- * React.lazy calls its loader once per component instance and replays a
- * cached rejection on every later render of that same instance, so a
- * module-level lazy() can never actually be retried after a chunk load
- * fails. Keeping it in useMemo instead ties its lifetime to this instance,
- * so RouteErrorBoundary's retry (which remounts its children, see below)
- * gets a fresh lazy component, and therefore a fresh import() attempt.
+ * One lazy component per page loader, created on first render and reused.
+ *
+ * The identity has to outlive a suspended mount attempt: when this component
+ * suspends on its first render React throws that in-progress tree away and
+ * retries from the boundary, so anything created during render (useMemo,
+ * useState, a bare lazy() call) is created again on every attempt. Each new
+ * lazy() starts a new pending import promise, so the boundary suspends
+ * forever and the route never commits — every page sat on the fallback.
+ *
+ * Caching by loader keeps the same lazy across those retries, so the resolved
+ * chunk is finally rendered. RouteErrorBoundary clears the cache on retry so
+ * a genuinely failed import still gets a fresh attempt (React.lazy replays a
+ * rejection for the same instance).
  */
+const lazyPages = new Map<PageLoader, LazyExoticComponent<ComponentType>>();
+
+function getLazyPage(loader: PageLoader): LazyExoticComponent<ComponentType> {
+  let page = lazyPages.get(loader);
+  if (!page) {
+    page = lazy(loader);
+    lazyPages.set(loader, page);
+  }
+  return page;
+}
+
+/** Drops cached lazy components so the next render re-runs each import(). */
+export function resetLazyPages() {
+  lazyPages.clear();
+}
+
 export function LazyPage({ loader }: { loader: PageLoader }) {
-  const Page = useMemo(() => lazy(loader), [loader]);
+  const Page = getLazyPage(loader);
   return <Page />;
 }
 
@@ -61,6 +82,10 @@ export class RouteErrorBoundary extends Component<
   }
 
   private retry = () => {
+    // The failed route's lazy component is cached (see LazyPage); drop it so
+    // the remount below starts a fresh import() instead of replaying the
+    // rejected promise React.lazy holds for that instance.
+    resetLazyPages();
     this.setState({ error: null });
   };
 

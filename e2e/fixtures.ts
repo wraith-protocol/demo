@@ -85,6 +85,40 @@ export const test = base.extend<{
               signedTxXdr: cfg.signedTxXdr || xdrString,
             };
           },
+          signAuthEntry: async (entryXdr: string) => ({
+            signedAuthEntry: entryXdr,
+            signerAddress:
+              cfg.address || 'GCDURJMLJBNVUVWXZ7UBXEIAEC4ONEWPWK6KDUUSDTUJJGXCSMBC2XHX',
+          }),
+          // The app reads the network on connect and on its 3s watch loop; an
+          // undefined method here leaves the wallet in a silent 5s retry loop.
+          getNetworkDetails: async () => ({
+            network: 'TESTNET',
+            networkUrl: 'https://horizon-testnet.stellar.org',
+            networkPassphrase: 'Test SDF Network ; September 2015',
+            sorobanRpcUrl: 'https://soroban-testnet.stellar.org',
+          }),
+          getNetwork: async () => ({
+            network: 'TESTNET',
+            networkPassphrase: 'Test SDF Network ; September 2015',
+          }),
+          // Only a previous grant (or autoConnect) restores the session, so the
+          // default state stays "disconnected but installed" as the specs assume.
+          isAllowed: async function () {
+            return { isAllowed: !!cfg.autoConnect && !cfg.shouldFailConnect };
+          },
+          setAllowed: async () => ({ isAllowed: true }),
+          WatchWalletChanges: class {
+            timeout: number;
+            constructor(timeout = 3000) {
+              this.timeout = timeout;
+            }
+            watch(cb: (change: unknown) => void) {
+              void cb;
+              return {};
+            }
+            stop() {}
+          },
         };
       }, config);
     };

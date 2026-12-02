@@ -66,12 +66,12 @@ test.describe('Activity History', () => {
     await expect(page.getByText('stealth receive')).toBeVisible();
 
     // Filter by type: withdrawal
-    await page.locator('select').first().selectOption('withdrawal');
+    await page.locator('#history-kind').selectOption('withdrawal');
     await expect(page.getByText('withdrawal')).toBeVisible();
     await expect(page.getByText('stealth send')).not.toBeVisible();
 
     // Filter by status: pending
-    await page.locator('select').nth(1).selectOption('pending');
+    await page.locator('#history-status').selectOption('pending');
     await expect(page.getByText('withdrawal')).toBeVisible();
 
     // Clear history
