@@ -39,7 +39,7 @@ The critical was `cross-spawn@7.0.6` (GHSA-ghv9-86vm-4v8m); the high findings
 were `follow-redirects@1.16.1`, `decode-uri-component@0.2.2`,
 `react-router@7.18.4` (two advisories) and `ws` 8.17.1–8.22.0 / 7.5.13. Each
 is fixed in the override table above, and the `decode-uri-component` moderate
-finding is gone with the same `0.5.1` bump.
+finding is gone with the same bump.
 
 ## How to run the audit
 
@@ -80,23 +80,23 @@ version with `pnpm.overrides` (see `package.json`). Except where noted, every
 override stays within a range the consumer already declares, so runtime
 behaviour is preserved:
 
-| Override (package selector)                                                            | Forced to | Reported advisory                                                                                        |
-| -------------------------------------------------------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------- |
-| `axios`                                                                                | `1.20.0`  | Multiple GHSA advisories on the 1.x line.                                                                |
-| `form-data`                                                                            | `4.0.6`   | GHSA-hmw2-7cc7-3qxx.                                                                                     |
-| `follow-redirects`                                                                     | `1.16.2`  | GHSA-q3jh-wrc6-jgq8, GHSA-8r9p-f939-6h3c, GHSA-mrwp-f3q8-3g9p.                                           |
-| `cross-spawn`                                                                          | `7.1.0`   | GHSA-ghv9-86vm-4v8m (critical).                                                                          |
-| `query-string>decode-uri-component`                                                    | `0.5.1`   | GHSA-qr28-fpjm-wq7f, GHSA-vcc3-ghjq-m6fr.                                                                |
-| `react-router`                                                                         | `7.18.5`  | GHSA-2rq8-3rm6-2w8f, GHSA-qhgm-jj2j-75wj.                                                                |
-| `hono`                                                                                 | `4.13.13` | Multiple GHSA advisories on the 4.x line.                                                                |
-| `socket.io-parser`                                                                     | `4.2.7`   | GHSA-2m8v-j782-fhvr.                                                                                     |
-| `browserslist`                                                                         | `4.29.3`  | GHSA-c83g-rgw3-j3cx, GHSA-73wf-gq98-2v4g.                                                                |
-| `metro>image-size`                                                                     | `2.0.4`   | GHSA-5p2g-fcmc-qvqq, GHSA-w3rx-r6r6-pgpr.                                                                |
-| `shell-quote`                                                                          | `1.12.0`  | GHSA-pqg4-j6r4-53mv (critical), GHSA-395f-4hp3-45gv.                                                     |
-| `@stellar/stellar-sdk>toml`                                                            | `5.0.1`   | GHSA-82x6-q7mm-w9cf, GHSA-v5mp-jgw5-2x6j, GHSA-4qx8-w7c3-pj3p, GHSA-9j65-hcg3-gc64, GHSA-9qmh-m7c6-f92p. |
-| `@ckb-ccc/core>ws`, `ethers>ws`, `viem>ws`, `engine.io-client>ws`, `rpc-websockets>ws` | `8.23.0`  | GHSA-96hv-2xvq-fx4p, GHSA-58qx-3vcg-4xpx, GHSA-37g9-w4hg-h9qr.                                           |
-| `jayson>ws`, `react-native>ws`                                                         | `7.5.14`  | GHSA-37g9-w4hg-h9qr.                                                                                     |
-| `zod`                                                                                  | `4.6.6`   | GHSA-mrhx-c7xc-m3w5.                                                                                     |
+| Override (package selector)                                                            | Forced to     | Reported advisory                                                                                        |
+| -------------------------------------------------------------------------------------- | ------------- | -------------------------------------------------------------------------------------------------------- |
+| `axios`                                                                                | `1.20.0`      | Multiple GHSA advisories on the 1.x line.                                                                |
+| `form-data`                                                                            | `4.0.6`       | GHSA-hmw2-7cc7-3qxx.                                                                                     |
+| `follow-redirects`                                                                     | `1.16.2`      | GHSA-q3jh-wrc6-jgq8, GHSA-8r9p-f939-6h3c, GHSA-mrwp-f3q8-3g9p.                                           |
+| `cross-spawn`                                                                          | `7.1.0`       | GHSA-ghv9-86vm-4v8m (critical).                                                                          |
+| `query-string>decode-uri-component`                                                    | `0.5.1-cjs.1` | GHSA-qr28-fpjm-wq7f, GHSA-vcc3-ghjq-m6fr.                                                                |
+| `react-router`                                                                         | `7.18.5`      | GHSA-2rq8-3rm6-2w8f, GHSA-qhgm-jj2j-75wj.                                                                |
+| `hono`                                                                                 | `4.13.13`     | Multiple GHSA advisories on the 4.x line.                                                                |
+| `socket.io-parser`                                                                     | `4.2.7`       | GHSA-2m8v-j782-fhvr.                                                                                     |
+| `browserslist`                                                                         | `4.29.3`      | GHSA-c83g-rgw3-j3cx, GHSA-73wf-gq98-2v4g.                                                                |
+| `metro>image-size`                                                                     | `2.0.4`       | GHSA-5p2g-fcmc-qvqq, GHSA-w3rx-r6r6-pgpr.                                                                |
+| `shell-quote`                                                                          | `1.12.0`      | GHSA-pqg4-j6r4-53mv (critical), GHSA-395f-4hp3-45gv.                                                     |
+| `@stellar/stellar-sdk>toml`                                                            | `5.0.1`       | GHSA-82x6-q7mm-w9cf, GHSA-v5mp-jgw5-2x6j, GHSA-4qx8-w7c3-pj3p, GHSA-9j65-hcg3-gc64, GHSA-9qmh-m7c6-f92p. |
+| `@ckb-ccc/core>ws`, `ethers>ws`, `viem>ws`, `engine.io-client>ws`, `rpc-websockets>ws` | `8.23.0`      | GHSA-96hv-2xvq-fx4p, GHSA-58qx-3vcg-4xpx, GHSA-37g9-w4hg-h9qr.                                           |
+| `jayson>ws`, `react-native>ws`                                                         | `7.5.14`      | GHSA-37g9-w4hg-h9qr.                                                                                     |
+| `zod`                                                                                  | `4.6.6`       | GHSA-mrhx-c7xc-m3w5.                                                                                     |
 
 Overrides that cross a declared major range are scoped to the single path that
 needs them with pnpm's `parent>child` syntax, so they cannot silently change a
@@ -118,6 +118,11 @@ different consumer:
   declares** (`image-size` 1.x), so that override does cross a major. It is
   scoped to `metro`, and `scripts/dependency-compatibility.test.mjs` exercises
   the affected path so the bump cannot regress silently.
+
+`decode-uri-component` 0.5.x is ESM-only, but `query-string` is CommonJS and
+`require()`s it, so the patched release is vendored as a CommonJS package in
+`vendor/decode-uri-component-cjs` (`0.5.1-cjs.1`) and forced with a `file:`
+override instead of the npm release.
 
 The `toml` override is safe because `@stellar/stellar-sdk` only uses `toml`
 inside `StellarToml.Resolver`, which the demo never calls (`@stellar/stellar-sdk`
