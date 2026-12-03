@@ -21,9 +21,6 @@ export default defineConfig({
   reporter: 'html',
   use: {
     baseURL: 'http://127.0.0.1:5174',
-    // The app's service worker would bypass page.route() mocks (Firefox
-    // included), so keep tests deterministic on the plain network stack.
-    serviceWorkers: 'block',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
@@ -31,22 +28,26 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
+      // The app's service worker would bypass page.route() mocks (Firefox
+      // included), so keep the mocked matrix on the plain network stack.
+      use: { ...devices['Desktop Chrome'], serviceWorkers: 'block' },
       testIgnore: ['**/e2e/pwa-*.spec.ts'],
     },
     {
       name: 'firefox',
-      use: { ...devices['Desktop Firefox'] },
+      use: { ...devices['Desktop Firefox'], serviceWorkers: 'block' },
       testIgnore: ['**/e2e/pwa-*.spec.ts'],
     },
     {
       name: 'webkit',
-      use: { ...devices['Desktop Safari'] },
+      use: { ...devices['Desktop Safari'], serviceWorkers: 'block' },
       testIgnore: ['**/e2e/pwa-*.spec.ts'],
     },
     // PWA tests need a production build (the SW is disabled in dev mode).
     // They run only on Chromium, which has the most complete SW + Cache API
-    // support required for the offline-reload scenario.
+    // support required for the offline-reload scenario. Service workers must
+    // stay allowed here (inheriting the matrix projects' 'block' would leave
+    // every pwa spec without a registration to activate).
     {
       name: 'pwa-chromium',
       use: { ...devices['Desktop Chrome'] },
