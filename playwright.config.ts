@@ -21,6 +21,9 @@ export default defineConfig({
   reporter: 'html',
   use: {
     baseURL: 'http://127.0.0.1:5174',
+    // The app's service worker would bypass page.route() mocks (Firefox
+    // included), so keep tests deterministic on the plain network stack.
+    serviceWorkers: 'block',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',

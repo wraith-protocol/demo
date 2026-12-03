@@ -1,4 +1,3 @@
-// @ts-nocheck  (temporary: wave-6 merges left stale symbol names; unblocks CI)
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
@@ -38,6 +37,7 @@ import { useActivityStore } from '@/stores/activityStore';
 import type { ImportResult } from '@/lib/stealthLabels';
 import { KeyVault } from '@/vault';
 import { STELLAR_ASSETS, getAssetByKey, parseAssetBalances } from '@/lib/stellar/assets';
+import type { StellarAssetKey } from '@/lib/stellar/assets';
 import { useStellarNotifications } from '@/hooks/useStellarNotifications';
 import { NetworkMismatchModal } from '@/components/NetworkMismatchModal';
 import { useStealthLabels } from '@/hooks/useStealthLabels';
@@ -74,6 +74,8 @@ function StellarMatchCardContainer({
   onTagClick,
   showPrivacyWarning,
   onDismissPrivacyWarning,
+  isSelected,
+  onToggleSelect,
 }: {
   match: MatchedAnnouncement;
   onWithdrawn: () => void;
@@ -106,6 +108,8 @@ function StellarMatchCardContainer({
 
   const { upsert } = useActivity();
   const scalarHex = match.stealthPrivateScalar.toString(16).padStart(64, '0');
+  // Headline balance for the card is the native (XLM) balance of the stealth account.
+  const balance = balances['XLM'] ?? '';
 
   useEffect(() => {
     (async () => {
@@ -135,8 +139,13 @@ function StellarMatchCardContainer({
   useEffect(() => {
     const bal = balances['XLM'];
     if (!bal) return;
-    onBalanceFetched(match.stealthAddress, bal);
-  }, [balances, match.stealthAddress, onBalanceFetched]);
+    upsert({
+      address: match.stealthAddress,
+      chain: 'stellar',
+      balance: bal,
+      scannedAt: Date.now(),
+    });
+  }, [balances, match.stealthAddress, upsert]);
 
   const hasAnyBalance = Object.values(balances).some((b) => parseFloat(b) > 0);
   const withdrawAssetInfo = getAssetByKey(withdrawAssetKey);
@@ -464,7 +473,7 @@ function StellarMatchCardContainer({
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            {loadingBal ? (
+            {balanceState === 'loading' ? (
               <span className="font-mono text-xs text-outline">...</span>
             ) : balance && parseFloat(balance) > 0 ? (
               <>
@@ -543,34 +552,6 @@ function StellarMatchCardContainer({
           )}
         </div>
       </div>
-      <StellarMatchCard
-        stealthAddress={match.stealthAddress}
-        scalarHex={scalarHex}
-        balances={balances}
-        balanceState={balanceState}
-        withdrawAssetKey={withdrawAssetKey}
-        dest={dest}
-        withdrawing={withdrawing}
-        withdrawHash={withdrawHash}
-        feeBumpHash={feeBumpHash}
-        error={error}
-        retryStatus={retryStatus}
-        showKey={showKey}
-        showSponsorPrompt={showSponsorPrompt}
-        onDestChange={setDest}
-        onWithdrawAssetKeyChange={setWithdrawAssetKey}
-        onWithdraw={handleWithdraw}
-        onSponsoredWithdraw={handleSponsoredWithdraw}
-        onCancelSponsor={() => setShowSponsorPrompt(false)}
-        onRevealKey={() => setShowKey(true)}
-        labelData={labelData}
-        onSaveLabel={onSaveLabel}
-        onHide={onHide}
-        onUnhide={onUnhide}
-        onTagClick={onTagClick}
-        showPrivacyWarning={showPrivacyWarning}
-        onDismissPrivacyWarning={onDismissPrivacyWarning}
-      />
       {showNetworkModal && <NetworkMismatchModal onClose={() => setShowNetworkModal(false)} />}
     </>
   );
@@ -735,7 +716,9 @@ export function StellarReceive() {
         const networkPassphrase = STELLAR_NETWORK.networkPassphrase;
 
         const onRetry = (attempt: number) => setRetryStatus(`Retrying (${attempt}/3)…`);
-        const accountResponse = await withRetry(() => soroban.getAccount(address), { onRetry });
+        const accountResponse = (await withRetry(() => soroban.getAccount(address), {
+          onRetry,
+        })) as { accountId: () => string; sequenceNumber: () => string };
         setRetryStatus('');
         const sourceAccount = new Account(
           accountResponse.accountId(),

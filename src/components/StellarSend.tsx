@@ -882,7 +882,24 @@ export function StellarSend() {
     } finally {
       setIsPending(false);
     }
-  }, [address, recipient, amount, assetKey, memo, signTransaction, t, paramExp]);
+  }, [
+    address,
+    recipient,
+    amount,
+    assetKey,
+    memo,
+    signTransaction,
+    t,
+    paramExp,
+    canSubmit,
+    validationError,
+    isNetworkMismatch,
+    isPending,
+    isExpired,
+    isAwaitingBalance,
+    isBalanceLoading,
+    sourceBalance,
+  ]);
 
   const reset = () => {
     const currentSubmission = submissionDraftRef.current;
@@ -1103,7 +1120,10 @@ export function StellarSend() {
 
           <button
             onClick={handleSend}
-            disabled={!recipient || !amount || isPending}
+            // Stay disabled while the source balance is still being read: a
+            // click in that window is rejected with "Enter valid send details",
+            // which reads as a form error even though the form is fine.
+            disabled={!recipient || !amount || isPending || isAwaitingBalance || isBalanceLoading}
             className="h-12 w-full bg-primary font-heading text-[13px] font-semibold uppercase tracking-widest text-surface transition-colors hover:brightness-110 disabled:opacity-30"
           >
             {isPending ? t('common.confirmInWallet') : t('common.sendPrivately')}

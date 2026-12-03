@@ -139,7 +139,7 @@ test.describe('Stellar Stealth Payments E2E Suite', () => {
     await page.getByPlaceholder('0.0').fill('10');
     await page.getByRole('button', { name: 'Send Privately' }).click();
 
-    await expect(page.getByText('Enter a valid Stellar meta-address (st:xlm:...)')).toBeVisible();
+    await expect(page.getByText('Not a valid Stellar stealth meta-address')).toBeVisible();
   });
 
   test('Send - 8. Successfully executes payment to a new stealth address (creating the account)', async ({
@@ -165,6 +165,8 @@ test.describe('Stellar Stealth Payments E2E Suite', () => {
 
     await page.getByPlaceholder('st:xlm:...').fill(recipientMetaAddress);
     await page.getByPlaceholder('0.0').fill('50');
+    // The form reads the sender balance (debounced) before it can submit
+    await page.waitForTimeout(1000);
     await page.getByRole('button', { name: 'Send Privately' }).click();
 
     // Success screen details
@@ -197,6 +199,8 @@ test.describe('Stellar Stealth Payments E2E Suite', () => {
 
     await page.getByPlaceholder('st:xlm:...').fill(recipientMetaAddress);
     await page.getByPlaceholder('0.0').fill('5');
+    // The form reads the sender balance (debounced) before it can submit
+    await page.waitForTimeout(1000);
     await page.getByRole('button', { name: 'Send Privately' }).click();
 
     await expect(page.getByText('Transfer Complete')).toBeVisible();
@@ -242,8 +246,8 @@ test.describe('Stellar Stealth Payments E2E Suite', () => {
     await page.getByLabel('Chain').selectOption('stellar');
     await page.getByRole('button', { name: 'Connect Freighter' }).click();
 
-    // Click the copy button
-    await page.getByRole('button', { name: 'Copy' }).first().click();
+    // The meta-address copy control is labelled with the address it copies
+    await page.getByRole('button', { name: /^Copy st:xlm:/ }).click();
 
     // Verify clipboard content
     const clipboardText = await page.evaluate(() => navigator.clipboard.readText());
@@ -287,8 +291,8 @@ test.describe('Stellar Stealth Payments E2E Suite', () => {
 
     await page.getByRole('button', { name: 'Scan for Payments' }).click();
 
-    await expect(page.getByText('No transfers found')).toBeVisible();
-    await expect(page.getByText('No stealth transfers matched your keys.')).toBeVisible();
+    await expect(page.getByText('0 transfers found')).toBeVisible();
+    await expect(page.getByText('No transfers yet')).toBeVisible();
   });
 
   test('Receive - 14. Successfully scans, displays matched payment transfers, and reveals keys', async ({
@@ -325,7 +329,9 @@ test.describe('Stellar Stealth Payments E2E Suite', () => {
 
     // Verify detected payment
     await expect(page.getByText('1 transfer found')).toBeVisible();
-    await expect(page.getByText(matchedStealthAddress)).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: new RegExp(`View Stellar account ${matchedStealthAddress}`) }),
+    ).toBeVisible();
     await expect(page.getByText('100 XLM')).toBeVisible();
 
     // Click "Reveal secret key"
