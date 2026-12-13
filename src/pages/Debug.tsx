@@ -1,9 +1,37 @@
 import { getDeployment } from '@wraith-protocol/sdk/chains/stellar';
 import { StellarLink } from '@/components/StellarLink';
 import { STELLAR_NETWORK } from '@/config';
+import { describeEndpoint, type EndpointView } from '@/lib/stellar/endpoint-display';
+
+async function copyEndpointValue(text: string): Promise<void> {
+  try {
+    await navigator.clipboard?.writeText(text);
+  } catch {
+    // Clipboard access can be denied; the visible value stays authoritative.
+  }
+}
+
+function EndpointValue({ testId, view }: { testId: string; view: EndpointView }) {
+  return (
+    <dd className="flex min-w-0 items-start justify-between gap-3">
+      <span className="break-all font-mono text-xs text-on-surface-variant" data-testid={testId}>
+        {view.display}
+      </span>
+      <button
+        type="button"
+        onClick={() => void copyEndpointValue(view.display)}
+        className="shrink-0 border border-outline-variant px-2 py-1 font-mono text-[10px] uppercase tracking-widest text-outline hover:text-on-surface"
+      >
+        Copy
+      </button>
+    </dd>
+  );
+}
 
 export default function Debug() {
   const deployment = getDeployment('stellar');
+  const horizon = describeEndpoint(STELLAR_NETWORK.horizonUrl);
+  const rpc = describeEndpoint(STELLAR_NETWORK.rpcUrl);
   const contracts = [
     ['Announcer', deployment.contracts.announcer],
     ['Names registry', deployment.contracts.names],
@@ -35,17 +63,13 @@ export default function Debug() {
             <dt className="font-mono text-[10px] uppercase tracking-widest text-outline">
               Horizon
             </dt>
-            <dd className="break-all font-mono text-xs text-on-surface-variant">
-              {STELLAR_NETWORK.horizonUrl}
-            </dd>
+            <EndpointValue testId="endpoint-horizon" view={horizon} />
           </div>
           <div className="grid gap-2 p-4 sm:grid-cols-[140px_minmax(0,1fr)]">
             <dt className="font-mono text-[10px] uppercase tracking-widest text-outline">
               Soroban RPC
             </dt>
-            <dd className="break-all font-mono text-xs text-on-surface-variant">
-              {STELLAR_NETWORK.rpcUrl}
-            </dd>
+            <EndpointValue testId="endpoint-rpc" view={rpc} />
           </div>
           {contracts.map(([label, contractId]) => (
             <div key={label} className="grid gap-2 p-4 sm:grid-cols-[140px_minmax(0,1fr)]">
