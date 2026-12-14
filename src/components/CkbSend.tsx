@@ -13,6 +13,7 @@ import { IntentSummary } from '@/components/IntentSummary';
 import { PendingSubmissionNotice } from '@/components/PendingSubmissionNotice';
 import { buildCkbSendIntent, type TransactionIntent } from '@/lib/txIntent';
 import { trackEvent } from '@/lib/telemetry';
+import { CKB_AMOUNT_LIMITS, parseAmount } from '@/lib/amounts';
 import { usePendingChainSubmission } from '@/hooks/usePendingChainSubmission';
 import { useActivityStore } from '@/stores/activityStore';
 import {
@@ -118,8 +119,18 @@ export function CkbSend() {
       setError(t('ckb.validMetaAddressError'));
       return;
     }
-    if (parseFloat(amount) < 95) {
-      setError(t('ckb.minAmountError'));
+
+    const parsedAmount = parseAmount(amount, CKB_AMOUNT_LIMITS);
+    if (!parsedAmount.ok) {
+      setError(
+        t(
+          parsedAmount.problem === 'below-minimum'
+            ? 'ckb.minAmountError'
+            : parsedAmount.problem === 'overflow'
+              ? 'ckb.amountTooLargeError'
+              : 'ckb.amountInvalidError',
+        ),
+      );
       return;
     }
 
@@ -139,7 +150,7 @@ export function CkbSend() {
 
       const decoded = decodeStealthMetaAddress(recipient);
       const stealth = generateStealthAddress(decoded.spendingPubKey, decoded.viewingPubKey);
-      const capacityShannons = ccc.fixedPointFrom(amount);
+      const capacityShannons = parsedAmount.baseUnits;
 
       const tx = ccc.Transaction.from({
         outputs: [
