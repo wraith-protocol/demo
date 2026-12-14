@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  CKB_AMOUNT_LIMITS,
-  SOL_AMOUNT_LIMITS,
-  formatBaseUnits,
-  parseAmount,
-} from './amounts';
+import { CKB_AMOUNT_LIMITS, SOL_AMOUNT_LIMITS, formatBaseUnits, parseAmount } from './amounts';
 
 describe('parseAmount', () => {
   it('converts the smallest supported unit exactly on both chains', () => {
