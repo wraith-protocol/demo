@@ -57,11 +57,16 @@ describe('parseAmount', () => {
   });
 
   it('rejects an amount over the chain maximum', () => {
-    expect(parseAmount('184467440737.09551616', SOL_AMOUNT_LIMITS)).toEqual({
+    // 2^64 - 1 lamports is the largest a Solana instruction can carry; one lamport more is not.
+    expect(parseAmount('18446744073.709551616', SOL_AMOUNT_LIMITS)).toEqual({
       ok: false,
       problem: 'overflow',
     });
-    expect(parseAmount('184467440737.09551615', SOL_AMOUNT_LIMITS).ok).toBe(true);
+    expect(parseAmount('18446744073.709551615', SOL_AMOUNT_LIMITS)).toEqual({
+      ok: true,
+      baseUnits: 18_446_744_073_709_551_615n,
+      display: '18446744073.709551615',
+    });
   });
 
   it('accepts the forms a keyboard produces without changing the value', () => {
