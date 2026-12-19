@@ -14,6 +14,7 @@ import {
 } from '@/lib/stellar/recoveryKit';
 import { useNotificationSW } from '@/hooks/useNotificationSW';
 import { DEFAULT_RELAY_URL } from '@/lib/pushRelay';
+import { LocalDataInventorySection } from '@/components/LocalDataInventorySection';
 
 type ScanningStrategy = 'fast' | 'balanced' | 'full';
 
@@ -847,6 +848,8 @@ export default function Settings() {
           </p>
         )}
       </fieldset>
+
+      <LocalDataInventorySection />
     </section>
   );
 }
