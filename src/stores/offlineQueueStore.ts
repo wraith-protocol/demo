@@ -3,6 +3,11 @@ import {
   assertTransactionCompatible,
   transactionBlockReason,
 } from '@/lib/transactionActivity';
+import {
+  StoragePersistenceError,
+  isVolatileStorageMode,
+  reportStorageFailure,
+} from '@/lib/storageResilience';
 import { create } from 'zustand';
 import {
   addEntry,
@@ -80,12 +85,10 @@ function readStoredEntries(): OfflineQueueEntry[] {
 
 function persistEntries(entries: OfflineQueueEntry[]): void {
   const storage = storageOrNull();
-  if (!storage) return;
-  try {
-    saveOfflineQueue(storage, entries);
-  } catch {
-    // A full or disabled localStorage must not break queue updates.
+  if (!storage) {
+    throw reportStorageFailure(new Error('localStorage is unavailable'), 'persist offline queue');
   }
+  saveOfflineQueue(storage, entries);
 }
 
 function requestQueueSync(): void {
@@ -115,7 +118,17 @@ export const useOfflineQueueStore = create<OfflineQueueState>()((set, get) => ({
     const entry = createOfflineEntry(kind, payload);
     const result = addEntry(get().entries, entry);
     if (!result.accepted) return null;
-    persistEntries(result.entries);
+    if (isVolatileStorageMode()) return null;
+    try {
+      persistEntries(result.entries);
+    } catch (error) {
+      // Keep prior persisted queue intact in memory/state; do not claim this
+      // new entry was safely persisted.
+      if (!(error instanceof StoragePersistenceError)) {
+        reportStorageFailure(error, 'persist offline queue');
+      }
+      return null;
+    }
     set({ entries: result.entries });
     requestQueueSync();
     return entry;
@@ -128,7 +141,11 @@ export const useOfflineQueueStore = create<OfflineQueueState>()((set, get) => ({
   remove: (id) =>
     set((state) => {
       const entries = state.entries.filter((e) => e.id !== id);
-      persistEntries(entries);
+      try {
+        persistEntries(entries);
+      } catch {
+        // Keep the in-memory removal; storage health surfaces the persistence issue.
+      }
       return { entries };
     }),
 
@@ -137,7 +154,11 @@ export const useOfflineQueueStore = create<OfflineQueueState>()((set, get) => ({
       const entries = state.entries.filter(
         (e) => e.status === 'queued' || e.status === 'syncing' || e.status === 'needs-review',
       );
-      persistEntries(entries);
+      try {
+        persistEntries(entries);
+      } catch {
+        // Keep the in-memory cleanup; storage health surfaces the persistence issue.
+      }
       return { entries };
     }),
 
@@ -159,7 +180,11 @@ export const useOfflineQueueStore = create<OfflineQueueState>()((set, get) => ({
           },
         },
       });
-      persistEntries(next);
+      try {
+        persistEntries(next);
+      } catch {
+        // Reconciled state remains in memory; persistence is best-effort here.
+      }
       set({ entries: next, lastReconciledAt: Date.now() });
     } finally {
       finishReconcile();
@@ -185,7 +210,11 @@ export const useOfflineQueueStore = create<OfflineQueueState>()((set, get) => ({
             }
           : e,
       );
-      persistEntries(failed);
+      try {
+        persistEntries(failed);
+      } catch {
+        // Best-effort persistence; state still updates in memory.
+      }
       set({ entries: failed });
       return { ok: false, error: `Chain ${payload.chain} is not supported yet.` };
     }
@@ -197,7 +226,11 @@ export const useOfflineQueueStore = create<OfflineQueueState>()((set, get) => ({
       const done = get().entries.map((e) =>
         e.id === id ? { ...e, status: 'done' as const, updatedAt: Date.now() } : e,
       );
-      persistEntries(done);
+      try {
+        persistEntries(done);
+      } catch {
+        // Best-effort persistence; do not hide the successful broadcast.
+      }
       set({ entries: done });
       try {
         useActivityStore.getState().updateStatus(payload.txHash, 'confirmed');
@@ -219,7 +252,11 @@ export const useOfflineQueueStore = create<OfflineQueueState>()((set, get) => ({
             }
           : e,
       );
-      persistEntries(conflicted);
+      try {
+        persistEntries(conflicted);
+      } catch {
+        // Best-effort persistence; state still updates in memory.
+      }
       set({ entries: conflicted });
       return { ok: false, error: reason };
     }

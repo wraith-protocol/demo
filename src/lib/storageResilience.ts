@@ -1,0 +1,329 @@
+export const ACTIVITY_STORAGE_KEY = 'wraith-activity-storage';
+export const NOTIFICATIONS_STORAGE_KEY = 'wraith-notifications-storage';
+export const OFFLINE_QUEUE_STORAGE_KEY = 'wraith-offline-queue';
+export const PERSISTED_STORE_KEYS = [
+  ACTIVITY_STORAGE_KEY,
+  NOTIFICATIONS_STORAGE_KEY,
+  OFFLINE_QUEUE_STORAGE_KEY,
+] as const;
+
+export type StorageFailureReason = 'unavailable' | 'quota' | 'unknown';
+
+export interface StorageHealth {
+  persistent: boolean;
+  volatile: boolean;
+  reason: StorageFailureReason | null;
+  message: string | null;
+  lastErrorAt: number | null;
+}
+
+export class StoragePersistenceError extends Error {
+  readonly reason: StorageFailureReason;
+
+  constructor(reason: StorageFailureReason, message: string, cause?: unknown) {
+    super(message);
+    this.name = 'StoragePersistenceError';
+    this.reason = reason;
+    if (cause !== undefined) {
+      (this as Error & { cause?: unknown }).cause = cause;
+    }
+  }
+}
+
+const VOLATILE_MESSAGE =
+  'Browser storage is unavailable or full. Wraith is running in volatile mode: new activity, notifications, and offline queue items will stay in memory until storage is restored. Pending payments are not marked as safely persisted when a save fails.';
+
+const DEFAULT_HEALTH: StorageHealth = {
+  persistent: true,
+  volatile: false,
+  reason: null,
+  message: null,
+  lastErrorAt: null,
+};
+
+let health: StorageHealth = { ...DEFAULT_HEALTH };
+const listeners = new Set<() => void>();
+const memoryStores = new Map<string, Map<string, string>>();
+
+function emit(): void {
+  listeners.forEach((listener) => listener());
+}
+
+function setHealth(next: StorageHealth): void {
+  const changed =
+    next.persistent !== health.persistent ||
+    next.volatile !== health.volatile ||
+    next.reason !== health.reason ||
+    next.message !== health.message ||
+    next.lastErrorAt !== health.lastErrorAt;
+  health = next;
+  if (changed) emit();
+}
+
+function memoryStore(name: string): Map<string, string> {
+  let store = memoryStores.get(name);
+  if (!store) {
+    store = new Map<string, string>();
+    memoryStores.set(name, store);
+  }
+  return store;
+}
+
+export function subscribeStorageHealth(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function getStorageHealth(): StorageHealth {
+  return health;
+}
+
+export function isVolatileStorageMode(): boolean {
+  return health.volatile;
+}
+
+export function storageHealthMessage(): string | null {
+  return health.message;
+}
+
+function classifyStorageError(error: unknown): StorageFailureReason {
+  if (error instanceof StoragePersistenceError) return error.reason;
+  if (typeof DOMException !== 'undefined' && error instanceof DOMException) {
+    const name = error.name.toLowerCase();
+    const quotaCodes = new Set([22, 1014]);
+    if (
+      name.includes('quota') ||
+      quotaCodes.has(error.code) ||
+      name === 'ns_error_dom_quota_reached'
+    ) {
+      return 'quota';
+    }
+    if (name === 'securityerror' || name === 'notallowederror' || name === 'invalidstateerror') {
+      return 'unavailable';
+    }
+  }
+  if (error instanceof TypeError) return 'unavailable';
+  const message =
+    error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+  if (message.includes('quota') || message.includes('full')) return 'quota';
+  if (
+    message.includes('localstorage') ||
+    message.includes('storage') ||
+    message.includes('access is denied') ||
+    message.includes('not available')
+  ) {
+    return 'unavailable';
+  }
+  return 'unknown';
+}
+
+function messageForReason(reason: StorageFailureReason): string {
+  if (reason === 'quota') {
+    return 'Browser storage is full. Wraith switched to volatile mode so the app stays usable. Free browser storage or use recovery tools, then retry persistence. Pending payments are not marked as safely persisted when a save fails.';
+  }
+  if (reason === 'unavailable') {
+    return 'Browser storage is disabled or blocked. Wraith switched to volatile mode so the app stays usable. Data created now stays in memory only until storage access is restored.';
+  }
+  return VOLATILE_MESSAGE;
+}
+
+export function reportStorageFailure(error: unknown, context?: string): StoragePersistenceError {
+  const reason = classifyStorageError(error);
+  const detail = error instanceof Error ? error.message : String(error);
+  const message = messageForReason(reason);
+  const wrapped =
+    error instanceof StoragePersistenceError
+      ? error
+      : new StoragePersistenceError(
+          reason,
+          context ? `${message} (${context}: ${detail})` : message,
+          error,
+        );
+  setHealth({
+    persistent: false,
+    volatile: true,
+    reason,
+    message,
+    lastErrorAt: Date.now(),
+  });
+  return wrapped;
+}
+
+export function markStorageHealthy(): void {
+  if (!health.volatile && health.persistent) return;
+  setHealth({ ...DEFAULT_HEALTH });
+}
+
+export function clearVolatileMemory(name?: string): void {
+  if (name) {
+    memoryStores.delete(name);
+    return;
+  }
+  memoryStores.clear();
+}
+
+function getBrowserStorage(): Storage | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    return localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function probePersistentStorage(storage: Storage | null = getBrowserStorage()): boolean {
+  if (!storage) return false;
+  const probeKey = '__wraith_storage_probe__';
+  try {
+    storage.setItem(probeKey, '1');
+    storage.removeItem(probeKey);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function syncStorageHealth(): StorageHealth {
+  const storage = getBrowserStorage();
+  if (!storage) {
+    reportStorageFailure(new Error('localStorage is unavailable'));
+    return health;
+  }
+  if (!probePersistentStorage(storage)) {
+    reportStorageFailure(new Error('localStorage rejected a probe write'));
+    return health;
+  }
+  markStorageHealthy();
+  return health;
+}
+
+export function safeLocalStorageGetItem(key: string): string | null {
+  const storage = getBrowserStorage();
+  if (!storage) {
+    reportStorageFailure(new Error('localStorage is unavailable'));
+    return memoryStore('localStorage').get(key) ?? null;
+  }
+  try {
+    return storage.getItem(key);
+  } catch (error) {
+    reportStorageFailure(error, `read ${key}`);
+    return memoryStore('localStorage').get(key) ?? null;
+  }
+}
+
+export function safeLocalStorageSetItem(key: string, value: string): void {
+  const storage = getBrowserStorage();
+  if (!storage) {
+    memoryStore('localStorage').set(key, value);
+    throw reportStorageFailure(new Error('localStorage is unavailable'), `write ${key}`);
+  }
+  try {
+    storage.setItem(key, value);
+    memoryStore('localStorage').delete(key);
+    if (health.volatile) markStorageHealthy();
+  } catch (error) {
+    memoryStore('localStorage').set(key, value);
+    throw reportStorageFailure(error, `write ${key}`);
+  }
+}
+
+export function safeLocalStorageRemoveItem(key: string): void {
+  memoryStore('localStorage').delete(key);
+  const storage = getBrowserStorage();
+  if (!storage) return;
+  try {
+    storage.removeItem(key);
+  } catch (error) {
+    reportStorageFailure(error, `remove ${key}`);
+  }
+}
+
+export interface ResilientStorage {
+  getItem: (name: string) => string | null;
+  setItem: (name: string, value: string) => void;
+  removeItem: (name: string) => void;
+}
+
+/**
+ * Storage adapter for Zustand persist. Reads fall back to in-memory values when
+ * browser storage is unavailable or denies access. Writes update in-memory state
+ * and then attempt persistence; failures switch the app to volatile mode and
+ * throw so callers that need durability can detect the failure.
+ */
+export function createResilientStorage(name: string): ResilientStorage {
+  const memory = memoryStore(name);
+  return {
+    getItem(key) {
+      const storage = getBrowserStorage();
+      if (!storage) {
+        reportStorageFailure(new Error('localStorage is unavailable'), `read ${key}`);
+        return memory.get(key) ?? null;
+      }
+      try {
+        const value = storage.getItem(key);
+        if (value !== null) {
+          memory.set(key, value);
+          return value;
+        }
+        return memory.get(key) ?? null;
+      } catch (error) {
+        reportStorageFailure(error, `read ${key}`);
+        return memory.get(key) ?? null;
+      }
+    },
+    setItem(key, value) {
+      // Always keep the latest value in memory so the UI remains usable.
+      memory.set(key, value);
+      const storage = getBrowserStorage();
+      if (!storage) {
+        reportStorageFailure(new Error('localStorage is unavailable'), `write ${key}`);
+        return;
+      }
+      try {
+        storage.setItem(key, value);
+        if (health.volatile) {
+          // A successful write after a failure means storage is usable again.
+          markStorageHealthy();
+        }
+      } catch (error) {
+        reportStorageFailure(error, `write ${key}`);
+      }
+    },
+    removeItem(key) {
+      memory.delete(key);
+      const storage = getBrowserStorage();
+      if (!storage) return;
+      try {
+        storage.removeItem(key);
+      } catch (error) {
+        reportStorageFailure(error, `remove ${key}`);
+      }
+    },
+  };
+}
+
+export function createMemoryStorage(): Storage {
+  const store = new Map<string, string>();
+  return {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key: string) {
+      return store.has(key) ? store.get(key)! : null;
+    },
+    key(index: number) {
+      return Array.from(store.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      store.delete(key);
+    },
+    setItem(key: string, value: string) {
+      store.set(key, value);
+    },
+  };
+}
