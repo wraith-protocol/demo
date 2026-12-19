@@ -27,6 +27,11 @@ jobs:
       - run: pnpm format:check
       - run: pnpm build
 
+      # Fails when the demo's Stellar deployment IDs drift from the pinned
+      # canonical manifest revision. Update the pinned snapshot and manifest
+      # together only after reviewing the canonical contracts deployment.
+      - run: pnpm check:stellar-manifest
+
       # Fails when the initial load, the Stellar scanner worker, or any
       # lazy-loaded route/chain chunk grows past its budget. See
       # scripts/bundle-budget-gate.mjs for what each budget covers and why.
