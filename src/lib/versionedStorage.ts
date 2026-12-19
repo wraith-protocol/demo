@@ -115,9 +115,5 @@ export function readVersionedValue<T>(
 }
 
 export function writeVersioned<T>(storage: StorageLike, key: string, data: T): void {
-  try {
-    storage.setItem(key, JSON.stringify({ version: CURRENT_STORAGE_VERSION, data }));
-  } catch {
-    // A full or disabled localStorage must not break application state updates.
-  }
+  storage.setItem(key, JSON.stringify({ version: CURRENT_STORAGE_VERSION, data }));
 }

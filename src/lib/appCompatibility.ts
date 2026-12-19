@@ -21,20 +21,43 @@ export function compatibleVersion(value: unknown): boolean {
 export function transactionStorageError(): string | null {
   try {
     if (typeof localStorage === 'undefined') return null;
-    for (const key of [SUBMISSION_STORAGE_KEY, 'wraith-offline-queue']) {
-      const raw = localStorage.getItem(key);
-      if (!raw) continue;
-      const value = JSON.parse(raw);
-      // The offline queue also accepts its original unversioned array.
-      if (key === 'wraith-offline-queue' && Array.isArray(value)) continue;
-      if (value?.version !== APP_VERSION.transactionSchema) return COMPATIBILITY_MESSAGE;
+    let localStorageReadable = true;
+    try {
+      // Probe read access; some privacy modes throw on property access/use.
+      localStorage.length;
+    } catch {
+      localStorageReadable = false;
+    }
+    if (localStorageReadable) {
+      for (const key of [SUBMISSION_STORAGE_KEY, 'wraith-offline-queue']) {
+        let raw: string | null = null;
+        try {
+          raw = localStorage.getItem(key);
+        } catch {
+          // Storage is blocked/unavailable; don't block transactions, but the
+          // storage health layer will surface volatile mode.
+          return null;
+        }
+        if (!raw) continue;
+        const value = JSON.parse(raw);
+        // The offline queue also accepts its original unversioned array.
+        if (key === 'wraith-offline-queue' && Array.isArray(value)) continue;
+        if (value?.version !== APP_VERSION.transactionSchema) return COMPATIBILITY_MESSAGE;
+      }
     }
     if (typeof sessionStorage !== 'undefined') {
-      for (let index = 0; index < sessionStorage.length; index++) {
-        const key = sessionStorage.key(index);
-        if (!key?.startsWith('wraith-send-draft:')) continue;
-        const saved = JSON.parse(sessionStorage.getItem(key)!);
-        if (saved?.version !== APP_VERSION.transactionSchema) return COMPATIBILITY_MESSAGE;
+      try {
+        for (let index = 0; index < sessionStorage.length; index++) {
+          const key = sessionStorage.key(index);
+          if (!key?.startsWith('wraith-send-draft:')) continue;
+          const raw = sessionStorage.getItem(key);
+          if (!raw) continue;
+          const saved = JSON.parse(raw);
+          if (saved?.version !== APP_VERSION.transactionSchema) return COMPATIBILITY_MESSAGE;
+        }
+      } catch {
+        // Session storage unavailable should not block the whole app.
+        return null;
       }
     }
     return null;
