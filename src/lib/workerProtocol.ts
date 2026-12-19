@@ -16,6 +16,8 @@
  * are logged and ignored, preventing crashes and security issues.
  */
 
+import { isNotificationNetwork, type NotificationNetwork } from '@/lib/notificationIdentity';
+
 // ─── Request ID Generation ─────────────────────────────────────────────────────
 
 let requestIdCounter = 0;
@@ -119,6 +121,7 @@ export type WorkerBroadcast =
       type: 'WRAITH_NOTIFICATION';
       channel: 'wraith-notifications';
       payload: ValidatedPushPayload;
+      timestamp: number;
     }
   | { type: 'NAVIGATE_TO_MATCH'; stealthAddress: string };
 
@@ -145,6 +148,8 @@ export interface PushSubscriptionJSON {
 export interface ValidatedPushPayload {
   version: 1;
   id: string;
+  owner: string;
+  network: NotificationNetwork;
   title: string;
   body: string;
   amount?: string;
@@ -233,10 +238,31 @@ function assertPushPayload(value: unknown): ValidatedPushPayload {
     throw new Error('payload must be an object');
   }
   const payload = value as Record<string, unknown>;
+  const allowedFields = [
+    'version',
+    'id',
+    'owner',
+    'network',
+    'title',
+    'body',
+    'amount',
+    'asset',
+    'sender',
+    'url',
+  ];
+  const extraFields = Object.keys(payload).filter((key) => !allowedFields.includes(key));
+  if (extraFields.length > 0) {
+    throw new Error(`payload has extra fields: ${extraFields.join(', ')}`);
+  }
   if (payload.version !== 1) {
     throw new Error('payload.version must be 1');
   }
   const id = assertString(payload.id, 'payload.id', 128, true);
+  const owner = assertString(payload.owner, 'payload.owner', 64, true);
+  if (!/^[a-f0-9]{64}$/.test(owner)) throw new Error('payload.owner is invalid');
+  const networkValue = assertString(payload.network, 'payload.network', 32, true);
+  if (!isNotificationNetwork(networkValue)) throw new Error('payload.network is invalid');
+  const network = networkValue;
   const title = assertString(payload.title, 'payload.title', 100, true);
   const body = assertString(payload.body, 'payload.body', 500, true);
   const amount =
@@ -246,7 +272,7 @@ function assertPushPayload(value: unknown): ValidatedPushPayload {
   const sender =
     payload.sender !== undefined ? assertString(payload.sender, 'payload.sender', 128) : undefined;
   const url = assertString(payload.url, 'payload.url', 256, true);
-  return { version: 1, id, title, body, amount, asset, sender, url };
+  return { version: 1, id, owner, network, title, body, amount, asset, sender, url };
 }
 
 // ─── Main Thread → Worker Validation ───────────────────────────────────────────
@@ -557,7 +583,7 @@ export function validateWorkerMessage(value: unknown): ValidationResult<WorkerMe
         return { valid: true, data: { type: 'OFFLINE_QUEUE_FLUSH' } };
 
       case 'WRAITH_NOTIFICATION': {
-        const allowedFields = ['type', 'channel', 'payload'];
+        const allowedFields = ['type', 'channel', 'payload', 'timestamp'];
         const extraFields = Object.keys(msg).filter((k) => !allowedFields.includes(k));
         if (extraFields.length > 0) {
           throw new Error(
@@ -569,7 +595,11 @@ export function validateWorkerMessage(value: unknown): ValidationResult<WorkerMe
           throw new Error('channel must be wraith-notifications');
         }
         const payload = assertPushPayload(msg.payload);
-        return { valid: true, data: { type: 'WRAITH_NOTIFICATION', channel, payload } };
+        const timestamp = assertInteger(msg.timestamp, 'timestamp', 0, Number.MAX_SAFE_INTEGER);
+        return {
+          valid: true,
+          data: { type: 'WRAITH_NOTIFICATION', channel, payload, timestamp },
+        };
       }
 
       case 'NAVIGATE_TO_MATCH': {

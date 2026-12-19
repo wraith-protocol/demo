@@ -1,8 +1,12 @@
+import { isNotificationNetwork, type NotificationNetwork } from '../lib/notificationIdentity';
+
 export const MAX_PUSH_PAYLOAD_BYTES = 4 * 1024;
 
 const ALLOWED_FIELDS = new Set([
   'version',
   'id',
+  'owner',
+  'network',
   'title',
   'body',
   'amount',
@@ -14,6 +18,8 @@ const ALLOWED_FIELDS = new Set([
 export interface ValidatedPushPayload {
   version: 1;
   id: string;
+  owner: string;
+  network: NotificationNetwork;
   title: string;
   body: string;
   amount?: string;
@@ -28,6 +34,8 @@ export interface NotificationPresentation {
   tag: string;
   data: {
     id: string;
+    owner: string;
+    network: NotificationNetwork;
     stealthAddress?: string;
     amount?: string;
     asset?: string;
@@ -45,6 +53,10 @@ export interface NotificationDeliveryDependencies {
 }
 
 export type NotificationDeliveryResult = 'delivered' | 'duplicate' | 'rejected';
+
+function scopedNotificationId(payload: ValidatedPushPayload): string {
+  return `${payload.network}:${payload.owner}:${payload.id}`;
+}
 
 function assertString(
   value: unknown,
@@ -110,6 +122,11 @@ export function parsePushPayload(rawPayload: string, origin: string): ValidatedP
   if (unexpected) throw new Error(`unexpected push payload field: ${unexpected}`);
   if (record.version !== 1) throw new Error('unsupported push payload version');
 
+  const owner = assertString(record.owner, 'owner', 64, true)!;
+  if (!/^[a-f0-9]{64}$/.test(owner)) throw new Error('owner is invalid');
+  const networkValue = assertString(record.network, 'network', 32, true)!;
+  if (!isNotificationNetwork(networkValue)) throw new Error('network is invalid');
+  const network = networkValue;
   const title = assertString(record.title, 'title', 100, true)!;
   const body = assertString(record.body, 'body', 500, true)!;
   const amount = assertString(record.amount, 'amount', 64);
@@ -120,7 +137,7 @@ export function parsePushPayload(rawPayload: string, origin: string): ValidatedP
   if (amount && !/^\d+(?:\.\d{1,7})?$/.test(amount)) throw new Error('amount is invalid');
   if (asset && !/^[A-Z0-9]{1,16}$/.test(asset)) throw new Error('asset is invalid');
 
-  const base = { version: 1 as const, title, body, amount, asset, sender, url };
+  const base = { version: 1 as const, owner, network, title, body, amount, asset, sender, url };
   const suppliedId = assertString(record.id, 'id', 128);
   if (suppliedId && !/^[A-Za-z0-9._:-]+$/.test(suppliedId)) {
     throw new Error('id is invalid');
@@ -148,9 +165,11 @@ export function buildNotificationPresentation(
   return {
     title: payload.title,
     body: lines.join('\n'),
-    tag: payload.id,
+    tag: scopedNotificationId(payload),
     data: {
       id: payload.id,
+      owner: payload.owner,
+      network: payload.network,
       stealthAddress: payload.sender,
       amount: payload.amount,
       asset: payload.asset,
@@ -174,7 +193,8 @@ export async function deliverPushNotification(
     return 'rejected';
   }
 
-  if (!(await dependencies.claim(payload.id))) return 'duplicate';
+  const scopedId = scopedNotificationId(payload);
+  if (!(await dependencies.claim(scopedId))) return 'duplicate';
 
   try {
     await Promise.all([
@@ -183,7 +203,7 @@ export async function deliverPushNotification(
     ]);
     return 'delivered';
   } catch (error) {
-    await dependencies.release(payload.id);
+    await dependencies.release(scopedId);
     throw error;
   }
 }

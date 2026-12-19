@@ -1,5 +1,4 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useNotificationsStore } from '@/stores/notificationsStore';
 import {
   subscribeToRelay,
   unsubscribeFromRelay,
@@ -8,6 +7,7 @@ import {
 } from '@/lib/pushRelay';
 import { validateWorkerMessage, mainThreadRequestTracker } from '@/lib/workerProtocol';
 import { getAppServiceWorkerRegistration } from '@/lib/swRegistration';
+import { STELLAR_NOTIFICATION_NETWORK } from '@/lib/notificationIdentity';
 
 export interface WebPushState {
   supported: boolean;
@@ -45,7 +45,6 @@ const STORAGE_KEY_SUBSCRIBED = 'wraith:push-subscribed';
  * Should be mounted once at the app root level.
  */
 export function useNotificationSW(): UseNotificationSWReturn {
-  const addNotification = useNotificationsStore((state) => state.addNotification);
   const swRef = useRef<ServiceWorkerRegistration | null>(null);
 
   const [state, setState] = useState<WebPushState>({
@@ -130,22 +129,6 @@ export function useNotificationSW(): UseNotificationSWReturn {
       const msg = validation.data;
 
       switch (msg.type) {
-        case 'WRAITH_NOTIFICATION':
-          if (msg.channel === 'wraith-notifications') {
-            const { id, title, body, amount, asset, sender, url } = msg.payload;
-            addNotification({
-              id,
-              title,
-              body,
-              timestamp: Date.now(),
-              amount,
-              asset,
-              sender,
-              data: { url },
-            });
-          }
-          break;
-
         case 'VIEWING_KEY_REGISTERED':
         case 'VIEWING_KEY_UNREGISTERED':
         case 'PUSH_SUBSCRIPTION_REGISTERED':
@@ -178,7 +161,7 @@ export function useNotificationSW(): UseNotificationSWReturn {
     return () => {
       navigator.serviceWorker.removeEventListener('message', handler);
     };
-  }, [addNotification]);
+  }, []);
 
   // Request notification permission
   const requestPermission = useCallback(async (): Promise<boolean> => {
@@ -242,6 +225,7 @@ export function useNotificationSW(): UseNotificationSWReturn {
         const response = await subscribeToRelay(subscription, metaAddress, {
           relayUrl: relayUrlToUse,
           chain: 'stellar',
+          network: STELLAR_NOTIFICATION_NETWORK,
         });
 
         if (!response.success) {
@@ -282,6 +266,7 @@ export function useNotificationSW(): UseNotificationSWReturn {
           await unsubscribeFromRelay(subscription, metaAddress, {
             relayUrl: state.relayUrl,
             chain: 'stellar',
+            network: STELLAR_NOTIFICATION_NETWORK,
           });
 
           // Unsubscribe from push service

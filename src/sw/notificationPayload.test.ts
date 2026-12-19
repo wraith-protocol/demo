@@ -10,6 +10,8 @@ const origin = 'https://demo.wraith.example';
 const validPayload = {
   version: 1,
   id: 'tx:abc123',
+  owner: 'a'.repeat(64),
+  network: 'stellar-testnet',
   title: 'Payment received',
   body: 'A stealth payment is ready.',
   amount: '12.5',
@@ -46,11 +48,23 @@ describe('push notification payloads', () => {
     expect(show).toHaveBeenCalledWith(
       expect.objectContaining({
         title: validPayload.title,
-        tag: validPayload.id,
-        data: expect.objectContaining({ url: validPayload.url, timestamp: 1234 }),
+        tag: `${validPayload.network}:${validPayload.owner}:${validPayload.id}`,
+        data: expect.objectContaining({
+          owner: validPayload.owner,
+          network: validPayload.network,
+          url: validPayload.url,
+          timestamp: 1234,
+        }),
       }),
     );
     expect(broadcast).toHaveBeenCalledOnce();
+    expect(broadcast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        owner: validPayload.owner,
+        network: validPayload.network,
+      }),
+      1234,
+    );
   });
 
   it('rejects a duplicate after a worker restart', async () => {
@@ -68,6 +82,23 @@ describe('push notification payloads', () => {
     expect(restartedWorker.show).not.toHaveBeenCalled();
   });
 
+  it('deduplicates independently for each owner and network', async () => {
+    const persistedIds = new Set<string>();
+    const first = createDependencies(persistedIds);
+    const anotherOwner = createDependencies(persistedIds);
+
+    await expect(
+      deliverPushNotification(JSON.stringify(validPayload), origin, first.dependencies),
+    ).resolves.toBe('delivered');
+    await expect(
+      deliverPushNotification(
+        JSON.stringify({ ...validPayload, owner: 'b'.repeat(64) }),
+        origin,
+        anotherOwner.dependencies,
+      ),
+    ).resolves.toBe('delivered');
+  });
+
   it('derives a stable identity when id is omitted', () => {
     const { id: _id, ...withoutId } = validPayload;
     const raw = JSON.stringify(withoutId);
@@ -78,6 +109,8 @@ describe('push notification payloads', () => {
     ['invalid JSON', '{'],
     ['unsupported schema', JSON.stringify({ ...validPayload, version: 2 })],
     ['unexpected fields', JSON.stringify({ ...validPayload, data: { admin: true } })],
+    ['invalid owner', JSON.stringify({ ...validPayload, owner: 'wallet-a' })],
+    ['invalid network', JSON.stringify({ ...validPayload, network: 'unknown-network' })],
     ['unsafe URL', JSON.stringify({ ...validPayload, url: 'https://evil.example/pay' })],
   ])('rejects %s', async (_case, raw) => {
     const { dependencies, show } = createDependencies();
@@ -102,6 +135,6 @@ describe('push notification payloads', () => {
     await expect(
       deliverPushNotification(JSON.stringify(validPayload), origin, dependencies),
     ).rejects.toThrow('notification unavailable');
-    expect(ids.has(validPayload.id)).toBe(false);
+    expect(ids.size).toBe(0);
   });
 });

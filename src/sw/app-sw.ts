@@ -647,7 +647,8 @@ async function broadcastToClients(payload: ValidatedPushPayload, timestamp: numb
     client.postMessage({
       type: 'WRAITH_NOTIFICATION',
       channel: 'wraith-notifications',
-      payload: { ...payload, timestamp },
+      payload,
+      timestamp,
     });
   }
 }
