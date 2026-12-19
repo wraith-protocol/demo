@@ -325,6 +325,7 @@ export function useStellarWithdrawal({
         id: txHashHex,
         chain: 'stellar',
         wallet: address,
+        network: STELLAR_NETWORK.networkPassphrase,
         kind: 'withdrawal',
         direction: 'out',
         status: 'pending',
