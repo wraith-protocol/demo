@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { createJSONStorage, persist } from 'zustand/middleware';
+import { NOTIFICATIONS_STORAGE_KEY, createResilientStorage } from '@/lib/storageResilience';
 
 export interface NotificationEntry {
   id: string;
@@ -94,7 +95,9 @@ export const useNotificationsStore = create<NotificationsState>()(
       },
     }),
     {
-      name: 'wraith-notifications-storage',
+      name: NOTIFICATIONS_STORAGE_KEY,
+      storage: createJSONStorage(() => createResilientStorage(NOTIFICATIONS_STORAGE_KEY)),
+      partialize: (state) => ({ notifications: state.notifications }),
     },
   ),
 );

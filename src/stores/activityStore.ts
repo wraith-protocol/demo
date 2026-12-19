@@ -1,6 +1,7 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { createJSONStorage, persist } from 'zustand/middleware';
 import { STELLAR_NETWORK } from '@/config';
+import { ACTIVITY_STORAGE_KEY, createResilientStorage } from '@/lib/storageResilience';
 
 export type ActivityKind =
   | 'stealth-send'
@@ -88,7 +89,9 @@ export const useActivityStore = create<ActivityState>()(
       },
     }),
     {
-      name: 'wraith-activity-storage',
+      name: ACTIVITY_STORAGE_KEY,
+      storage: createJSONStorage(() => createResilientStorage(ACTIVITY_STORAGE_KEY)),
+      partialize: (state) => ({ entries: state.entries }),
     },
   ),
 );
