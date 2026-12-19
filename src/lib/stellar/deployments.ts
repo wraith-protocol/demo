@@ -8,7 +8,8 @@
  * `getStellarContractId`, which:
  *
  * 1. reads the ID for the *selected* network from `./deployment-manifest.ts`
- *    (with an environment override for a fresh deployment),
+ *    (validated in CI against a pinned canonical manifest revision; an explicit
+ *    environment override is allowed only for a valid contract ID),
  * 2. rejects an unknown selected network instead of guessing a passphrase,
  * 3. rejects a contract that has no deployment on the selected network,
  * 4. rejects a value that is not a structurally valid contract address.
@@ -80,9 +81,19 @@ const CONTRACT_VERSION_BYTE = 16;
 /** Version byte, 32-byte key, then a 2-byte SEP-23 checksum. */
 const CONTRACT_ADDRESS_BYTES = 1 + 32 + 2;
 
+const CONTRACT_OVERRIDE_ENV_VARS = new Set<string>(Object.values(CONTRACT_ENV_VARS));
+
 function readEnv(name: string): string | undefined {
   const value = (import.meta.env as Record<string, string | undefined>)[name];
-  return value && value.trim() ? value.trim() : undefined;
+  const trimmed = value?.trim();
+  if (!trimmed) return undefined;
+  // Keep contract overrides explicit and narrow: unknown/non-contract env vars
+  // are never consulted by this module, and contract overrides must be valid
+  // contract IDs at the point of use.
+  if (CONTRACT_OVERRIDE_ENV_VARS.has(name) && !isStellarContractId(trimmed)) {
+    return undefined;
+  }
+  return trimmed;
 }
 
 function decodeBase32(text: string): Uint8Array | null {
@@ -182,12 +193,18 @@ export function getStellarContractId(
   }
 
   const envVar = CONTRACT_ENV_VARS[contract];
-  const contractId = readEnv(envVar) ?? STELLAR_DEPLOYMENT_MANIFEST[network][contract] ?? '';
+  const override = (import.meta.env as Record<string, string | undefined>)[envVar]?.trim();
+  if (override && !isStellarContractId(override)) {
+    throw new Error(
+      `${networkConfig.label} ${contract} contract override ${envVar} is not a valid Stellar contract address.`,
+    );
+  }
+  const contractId = override || STELLAR_DEPLOYMENT_MANIFEST[network][contract] || '';
 
   if (!contractId) {
     throw new Error(
       `The Wraith ${contract} contract is not deployed on ${networkConfig.label}; ` +
-        `set ${envVar} to point at a deployment.`,
+        `set ${envVar} to a valid contract ID only when using an explicit reviewed deployment override.`,
     );
   }
 

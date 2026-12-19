@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Networks, StrKey } from '@stellar/stellar-sdk';
+import pinned from './canonical-manifest.pinned.json';
 import { STELLAR_DEPLOYMENT_MANIFEST } from './deployment-manifest';
 import {
   STELLAR_NETWORKS,
@@ -25,6 +26,17 @@ afterEach(() => {
 });
 
 describe('Stellar deployment manifest', () => {
+  it('matches the pinned canonical manifest snapshot', () => {
+    expect(STELLAR_DEPLOYMENT_MANIFEST).toEqual(pinned.demo.stellar);
+  });
+
+  it('records canonical source metadata for the pinned revision', () => {
+    expect(pinned.source.repo).toBe('wraith-protocol/contracts');
+    expect(pinned.source.path).toBe('deployments/manifest.json');
+    expect(pinned.source.commit).toMatch(/^[0-9a-f]{40}$/);
+    expect(pinned.source.manifestSha).toMatch(/^[0-9a-f]{40}$/);
+  });
+
   it('only lists contract addresses the SDK accepts', () => {
     for (const [network, contracts] of Object.entries(STELLAR_DEPLOYMENT_MANIFEST)) {
       for (const [contract, contractId] of Object.entries(contracts)) {
@@ -137,5 +149,55 @@ describe('getStellarContractId fail-closed paths', () => {
   it('ignores a blank override so a mis-set env var cannot disable the manifest', () => {
     vi.stubEnv('VITE_STELLAR_ANNOUNCER_CONTRACT_ID', '   ');
     expect(getStellarContractId('announcer', 'testnet')).toBe(ANNOUNCER_TESTNET);
+  });
+
+  it('uses the same generated manifest record across main-thread and worker consumers', async () => {
+    const expectedAnnouncer = getStellarContractId('announcer', 'testnet');
+    const fetchSpy = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ events: [], latestLedger: 100 }),
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+    vi.stubGlobal('self', {
+      postMessage: vi.fn(),
+      onmessage: null,
+      addEventListener: vi.fn(),
+    });
+
+    vi.resetModules();
+    await import('../../workers/stellar-scanner.worker?manifest-parity-test');
+    await (self as any).onmessage({
+      data: {
+        rpcUrl: STELLAR_NETWORKS.testnet.rpcUrl,
+        announcerContract: expectedAnnouncer,
+        viewingKey: new Uint8Array(32),
+        spendingPubKey: new Uint8Array(32),
+        spendingScalar: 1n,
+        startLedger: 1,
+        pageLimit: 1,
+      },
+    });
+
+    // Main thread and worker both receive the same manifest-resolved ID.
+    expect(expectedAnnouncer).toBe(ANNOUNCER_TESTNET);
+    expect(fetchSpy).toHaveBeenCalled();
+    const fetchBody = JSON.parse((fetchSpy.mock.calls[0][1] as RequestInit).body as string);
+    expect(JSON.stringify(fetchBody)).toContain(expectedAnnouncer);
+  });
+
+  it('service worker and worker entrypoints consume the shared deployment manifest module', async () => {
+    const fs = await import('node:fs/promises');
+    const swSource = await fs.readFile(new URL('../../sw/app-sw.ts', import.meta.url), 'utf8');
+    const workerSource = await fs.readFile(
+      new URL('../../workers/stellar-scanner.worker.ts', import.meta.url),
+      'utf8',
+    );
+
+    expect(swSource).toContain("getStellarContractId('announcer')");
+    expect(swSource).toContain("from '../lib/stellar/deployments'");
+    expect(swSource).not.toMatch(/CCJLJ2QRBJAAKIG6ELNQVXLLWMKKWVN5O2FKWUETHZGMPAD4MHK7WVWL/);
+
+    expect(workerSource).toContain('contractId: announcerContract');
+    expect(workerSource).toContain("from '../lib/stellar/announcementRpc'");
   });
 });
