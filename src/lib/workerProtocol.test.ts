@@ -518,12 +518,15 @@ describe('workerProtocol', () => {
           payload: {
             version: 1,
             id: 'notif-123',
+            owner: 'a'.repeat(64),
+            network: 'stellar-testnet',
             title: 'Payment Received',
             body: 'You received 10 XLM',
             amount: '10',
             asset: 'XLM',
             url: '/notifications',
           },
+          timestamp: 1234,
         };
         const result = validateWorkerMessage(msg);
         expect(result.valid).toBe(true);
@@ -539,10 +542,13 @@ describe('workerProtocol', () => {
           payload: {
             version: 1,
             id: 'notif-123',
+            owner: 'a'.repeat(64),
+            network: 'stellar-testnet',
             title: 'Payment Received',
             body: 'You received 10 XLM',
             url: '/notifications',
           },
+          timestamp: 1234,
         };
         const result = validateWorkerMessage(msg);
         expect(result.valid).toBe(false);
@@ -571,11 +577,36 @@ describe('workerProtocol', () => {
           payload: {
             version: 1,
             id: 'notif-123',
+            owner: 'a'.repeat(64),
+            network: 'stellar-testnet',
             title: 'Payment Received',
             body: 'You received 10 XLM',
             url: '/notifications',
           },
           extra: 'field',
+        };
+        const result = validateWorkerMessage(msg);
+        expect(result.valid).toBe(false);
+        if (!result.valid) {
+          expect(result.reason).toContain('extra fields');
+        }
+      });
+
+      it('rejects arbitrary data inside a WRAITH_NOTIFICATION payload', () => {
+        const msg = {
+          type: 'WRAITH_NOTIFICATION',
+          channel: 'wraith-notifications',
+          payload: {
+            version: 1,
+            id: 'notif-123',
+            owner: 'a'.repeat(64),
+            network: 'stellar-testnet',
+            title: 'Payment Received',
+            body: 'You received 10 XLM',
+            url: '/notifications',
+            data: { admin: true },
+          },
+          timestamp: 1234,
         };
         const result = validateWorkerMessage(msg);
         expect(result.valid).toBe(false);

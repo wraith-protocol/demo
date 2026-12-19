@@ -302,6 +302,14 @@ export default function Settings() {
   const handleSubscribe = async () => {
     setPushMessage(null);
 
+    if (chain !== 'stellar') {
+      setPushMessage({
+        type: 'error',
+        text: 'Web Push alerts are currently available only on the Stellar network.',
+      });
+      return;
+    }
+
     if (!activeMetaAddress) {
       setPushMessage({
         type: 'error',
@@ -330,6 +338,14 @@ export default function Settings() {
 
   const handleUnsubscribe = async () => {
     setPushMessage(null);
+
+    if (chain !== 'stellar') {
+      setPushMessage({
+        type: 'error',
+        text: 'Switch to Stellar to manage its Web Push subscription.',
+      });
+      return;
+    }
 
     if (!activeMetaAddress) {
       setPushMessage({
@@ -811,7 +827,7 @@ export default function Settings() {
             {!pushState.subscribed ? (
               <button
                 onClick={handleSubscribe}
-                disabled={!activeMetaAddress || isSubscribing}
+                disabled={chain !== 'stellar' || !activeMetaAddress || isSubscribing}
                 className="h-11 flex-1 bg-primary px-5 font-heading text-xs font-semibold uppercase tracking-widest text-surface transition-colors hover:brightness-110 disabled:opacity-30"
               >
                 {isSubscribing ? t('stellar.subscribing') : t('stellar.subscribeToAlerts')}
@@ -819,7 +835,7 @@ export default function Settings() {
             ) : (
               <button
                 onClick={handleUnsubscribe}
-                disabled={isUnsubscribing}
+                disabled={chain !== 'stellar' || isUnsubscribing}
                 className="h-11 flex-1 border border-error/40 bg-surface px-5 font-heading text-xs font-semibold uppercase tracking-widest text-error transition-colors hover:bg-error/10 disabled:opacity-30"
               >
                 {isUnsubscribing ? t('stellar.unsubscribing') : t('stellar.unsubscribe')}

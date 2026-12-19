@@ -13,34 +13,41 @@
  * {
  *   subscription: PushSubscriptionJSON,
  *   metaAddressHash: string,  // SHA-256 hash of the stealth meta-address
- *   chain: 'stellar'
+ *   chain: 'stellar',
+ *   network: string
  * }
  *
  * POST /unsubscribe
  * {
  *   subscription: PushSubscriptionJSON,
  *   metaAddressHash: string,
- *   chain: 'stellar'
+ *   chain: 'stellar',
+ *   network: string
  * }
  */
+
+import { STELLAR_NOTIFICATION_NETWORK, type NotificationNetwork } from '@/lib/notificationIdentity';
 
 const DEFAULT_RELAY_URL = 'https://relay.wraith-protocol.dev/api';
 
 interface RelayConfig {
   relayUrl: string;
   chain: 'stellar';
+  network: NotificationNetwork;
 }
 
 interface SubscribeRequest {
   subscription: PushSubscriptionJSON;
   metaAddressHash: string;
   chain: 'stellar';
+  network: NotificationNetwork;
 }
 
 interface UnsubscribeRequest {
   subscription: PushSubscriptionJSON;
   metaAddressHash: string;
   chain: 'stellar';
+  network: NotificationNetwork;
 }
 
 interface RelayResponse {
@@ -69,6 +76,7 @@ export async function subscribeToRelay(
 ): Promise<RelayResponse> {
   const relayUrl = config.relayUrl || DEFAULT_RELAY_URL;
   const chain = config.chain || 'stellar';
+  const network = config.network || STELLAR_NOTIFICATION_NETWORK;
 
   try {
     const metaAddressHash = await computeMetaAddressHash(metaAddress);
@@ -82,6 +90,7 @@ export async function subscribeToRelay(
         subscription: subscription.toJSON(),
         metaAddressHash,
         chain,
+        network,
       } as SubscribeRequest),
     });
 
@@ -113,6 +122,7 @@ export async function unsubscribeFromRelay(
 ): Promise<RelayResponse> {
   const relayUrl = config.relayUrl || DEFAULT_RELAY_URL;
   const chain = config.chain || 'stellar';
+  const network = config.network || STELLAR_NOTIFICATION_NETWORK;
 
   try {
     const metaAddressHash = await computeMetaAddressHash(metaAddress);
@@ -126,6 +136,7 @@ export async function unsubscribeFromRelay(
         subscription: subscription.toJSON(),
         metaAddressHash,
         chain,
+        network,
       } as UnsubscribeRequest),
     });
 
