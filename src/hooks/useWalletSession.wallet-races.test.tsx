@@ -80,7 +80,7 @@ it('invalidates StrictMode replayed effects and unmounted operations', async () 
   );
   expect(captured.length).toBeGreaterThanOrEqual(2);
   expect(captured[0].isCurrent()).toBe(false);
-  expect(captured.at(-1)!.isCurrent()).toBe(true);
+  expect(captured[captured.length - 1].isCurrent()).toBe(true);
   const operation = result.current.capture();
   unmount();
   const sign = vi.fn(async () => 'signature');

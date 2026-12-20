@@ -116,9 +116,7 @@ export function CkbReceive() {
     setError('');
     try {
       const account = await operation.run(() => signer.getRecommendedAddress());
-      const sig = await operation.run(() =>
-        (signer as any).signMessageRaw(STEALTH_SIGNING_MESSAGE),
-      );
+      const sig = await operation.run(() => signer.signMessageRaw(STEALTH_SIGNING_MESSAGE));
       if ((await operation.run(() => signer.getRecommendedAddress())) !== account) return;
       const sigStr = typeof sig === 'string' ? sig : `0x${Buffer.from(sig).toString('hex')}`;
       const sigHex = sigStr.startsWith('0x') ? sigStr : `0x${sigStr}`;
