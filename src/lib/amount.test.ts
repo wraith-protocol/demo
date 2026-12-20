@@ -55,12 +55,15 @@ describe('parseAmount', () => {
     expect(baseUnits('.5')).toBe(500_000_000n);
     expect(baseUnits('007.5')).toBe(7_500_000_000n);
     expect(baseUnits('  2.25  ')).toBe(2_250_000_000n);
-    expect(baseUnits('1.500000000000')).toBe(1_500_000_000n);
+    expect(baseUnits('1.500000000')).toBe(1_500_000_000n);
   });
 
   it('rejects excess decimal places instead of rounding', () => {
     expect(errorCode('0.0000000001')).toBe('precision');
     expect(errorCode('1.0000000005')).toBe('precision');
+    expect(errorCode('1.500000000000')).toBe('precision');
+    expect(errorCode('1.0000000000')).toBe('precision');
+    expect(errorCode('0.0000000000')).toBe('precision');
     expect(errorCode('0.000000001', { ...ANY, decimals: 8 })).toBe('precision');
   });
 
@@ -189,6 +192,7 @@ describe('Solana send amount boundaries', () => {
   it('fails before signing for invalid amounts', () => {
     expect(errorCode('0.000890879', SOLANA_AMOUNT)).toBe('belowMinimum');
     expect(errorCode('0.0000000001', SOLANA_AMOUNT)).toBe('precision');
+    expect(errorCode('1.500000000000', SOLANA_AMOUNT)).toBe('precision');
     expect(errorCode('-0.1', SOLANA_AMOUNT)).toBe('negative');
     expect(errorCode('18446744073.709551616', SOLANA_AMOUNT)).toBe('overflow');
   });
@@ -249,6 +253,7 @@ describe('CKB send amount boundaries', () => {
   it('fails before signing for invalid amounts', () => {
     expect(errorCode('94.99999999', CKB_AMOUNT)).toBe('belowMinimum');
     expect(errorCode('95.000000001', CKB_AMOUNT)).toBe('precision');
+    expect(errorCode('95.000000000', CKB_AMOUNT)).toBe('precision');
     expect(errorCode('-95', CKB_AMOUNT)).toBe('negative');
     expect(errorCode('184467440737.09551616', CKB_AMOUNT)).toBe('overflow');
   });

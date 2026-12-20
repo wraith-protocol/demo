@@ -81,12 +81,11 @@ export function parseAmount(input: string, spec: AmountSpec): AmountParseResult 
   const fraction = match[2] ?? '';
   if (whole === '' && fraction === '') return { ok: false, code: 'invalid' };
 
-  const significantFraction = fraction.replace(/0+$/, '');
-  if (significantFraction.length > spec.decimals) return { ok: false, code: 'precision' };
+  if (fraction.length > spec.decimals) return { ok: false, code: 'precision' };
 
   const scale = 10n ** BigInt(spec.decimals);
   const baseUnits =
-    BigInt(whole || '0') * scale + BigInt(significantFraction.padEnd(spec.decimals, '0') || '0');
+    BigInt(whole || '0') * scale + BigInt(fraction.padEnd(spec.decimals, '0') || '0');
 
   if (baseUnits > spec.max) return { ok: false, code: 'overflow' };
   if (baseUnits < spec.min) return { ok: false, code: 'belowMinimum' };
