@@ -165,7 +165,7 @@ describe('getStellarContractId fail-closed paths', () => {
     });
 
     vi.resetModules();
-    await import('../../workers/stellar-scanner.worker?manifest-parity-test');
+    await import('../../workers/stellar-scanner.worker');
     await (self as any).onmessage({
       data: {
         rpcUrl: STELLAR_NETWORKS.testnet.rpcUrl,
