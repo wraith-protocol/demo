@@ -328,7 +328,12 @@ function operationMatchesIntent(
   mismatches: IntentMismatch[],
 ) {
   const destination = 'destination' in operation ? String(operation.destination) : '';
-  const amount = 'amount' in operation ? String(operation.amount) : '';
+  const amount =
+    'amount' in operation
+      ? String(operation.amount)
+      : 'startingBalance' in operation
+        ? String(operation.startingBalance)
+        : '';
   const operationAsset = 'asset' in operation ? operation.asset : undefined;
   const asset =
     operationAsset && typeof (operationAsset as Asset).isNative === 'function'

@@ -19,6 +19,8 @@
     "build:budget-check": "node scripts/bundle-budget-gate.mjs",
     "prepare": "husky",
     "test:e2e": "playwright test",
+    "test:e2e:stellar": "playwright test e2e/stellar.spec.ts --project=chromium",
+    "test:e2e:stellar:live": "playwright test --project=stellar-live",
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:headed": "playwright test --headed",
     "test:e2e:debug": "playwright test --debug",

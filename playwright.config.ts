@@ -12,23 +12,35 @@ const requestedProjects = args
   })
   .filter(Boolean);
 
+if (requestedProjects.includes('stellar-live')) {
+  process.env.RUN_LIVE_STELLAR_E2E = '1';
+}
+const includeLiveProjects = Boolean(process.env.RUN_LIVE_STELLAR_E2E);
+const liveOnly =
+  requestedProjects.length > 0 && requestedProjects.every((project) => project === 'stellar-live');
 const pwaOnly =
   Boolean(process.env.PWA_TEST_ONLY) ||
   (requestedProjects.length > 0 && requestedProjects.every((project) => project.includes('pwa')));
 const startDevServer =
   !pwaOnly &&
+  !liveOnly &&
   (requestedProjects.length === 0 ||
     requestedProjects.some(
-      (project) => !project.includes('pwa') && !project.startsWith('chromium-'),
+      (project) =>
+        !project.includes('pwa') && !project.startsWith('chromium-') && project !== 'stellar-live',
     ));
 const startPreviewServer =
-  pwaOnly ||
-  requestedProjects.length === 0 ||
-  requestedProjects.some((project) => project.includes('pwa') || project.startsWith('chromium-'));
+  !liveOnly &&
+  (pwaOnly ||
+    requestedProjects.length === 0 ||
+    requestedProjects.some(
+      (project) => project.includes('pwa') || project.startsWith('chromium-'),
+    ));
 const startPwaUpdateServer =
-  pwaOnly ||
-  requestedProjects.length === 0 ||
-  requestedProjects.some((project) => project.includes('pwa'));
+  !liveOnly &&
+  (pwaOnly ||
+    requestedProjects.length === 0 ||
+    requestedProjects.some((project) => project.includes('pwa')));
 
 export default defineConfig({
   testDir: '.',
@@ -51,7 +63,7 @@ export default defineConfig({
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
-      testIgnore: ['**/e2e/pwa-*.spec.ts', '**/e2e/visual-*.spec.ts'],
+      testIgnore: ['**/e2e/pwa-*.spec.ts', '**/e2e/visual-*.spec.ts', '**/e2e/**/*.live.spec.ts'],
     },
     {
       name: 'chromium-desktop',
@@ -86,13 +98,22 @@ export default defineConfig({
     {
       name: 'firefox',
       use: { ...devices['Desktop Firefox'] },
-      testIgnore: ['**/e2e/pwa-*.spec.ts', '**/e2e/visual-*.spec.ts'],
+      testIgnore: ['**/e2e/pwa-*.spec.ts', '**/e2e/visual-*.spec.ts', '**/e2e/**/*.live.spec.ts'],
     },
     {
       name: 'webkit',
       use: { ...devices['Desktop Safari'] },
-      testIgnore: ['**/e2e/pwa-*.spec.ts', '**/e2e/visual-*.spec.ts'],
+      testIgnore: ['**/e2e/pwa-*.spec.ts', '**/e2e/visual-*.spec.ts', '**/e2e/**/*.live.spec.ts'],
     },
+    ...(includeLiveProjects
+      ? [
+          {
+            name: 'stellar-live',
+            use: { ...devices['Desktop Chrome'] },
+            testMatch: ['**/e2e/stellar.live.spec.ts'],
+          },
+        ]
+      : []),
     // PWA tests require a production build (the SW is disabled in dev mode).
     // They run only on Chromium, which has the most complete SW + Cache API
     // support required for the offline-reload scenario.
