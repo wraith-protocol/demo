@@ -1,3 +1,4 @@
+import { useStellarWalletSession } from '@/hooks/useChainWalletSession';
 import { useSendDraft } from '@/hooks/useSendDraft';
 import { transactionBlockReason, beginTransactionActivity } from '@/lib/transactionActivity';
 import { NetworkMismatchModal } from '@/components/NetworkMismatchModal';
@@ -86,6 +87,7 @@ type HorizonAccount = {
 
 export function StellarSend() {
   const { t } = useTranslation();
+  const session = useStellarWalletSession();
   const [searchParams] = useSearchParams();
   const paramTo = searchParams.get('to');
   const paramAmount = searchParams.get('amount');
@@ -384,6 +386,8 @@ export function StellarSend() {
     simulationMatchesForm;
 
   useEffect(() => {
+    const operation = session.capture();
+    let active = true;
     if (simulationTimeoutRef.current) {
       globalThis.clearTimeout(simulationTimeoutRef.current);
     }
@@ -416,11 +420,13 @@ export function StellarSend() {
           },
           {
             onRetry: (attempt: number, _: unknown, err: unknown) => {
+              if (!active || !operation.isCurrent()) return;
               const msg = err instanceof Error ? err.message : '';
               setRetryStatus(`Retrying (${attempt}/3)…${msg ? ` (${msg})` : ''}`);
             },
           },
         );
+        if (!active || !operation.isCurrent()) return;
         setRetryStatus('');
         setSimulation({
           status: 'success',
@@ -431,8 +437,9 @@ export function StellarSend() {
           intent: result.intent,
         });
       } catch (err) {
+        if (!active || !operation.isCurrent()) return;
         setRetryStatus('');
-        if (err instanceof DOMException && err.name === 'AbortError') return;
+        if (!active || (err instanceof DOMException && err.name === 'AbortError')) return;
         setSimulation({
           status: 'error',
           error: err instanceof Error ? err.message : 'Simulation failed',
@@ -447,13 +454,26 @@ export function StellarSend() {
     }, 500);
 
     return () => {
+      active = false;
       if (simulationTimeoutRef.current) {
         globalThis.clearTimeout(simulationTimeoutRef.current);
       }
     };
-  }, [address, metaAddress, amountValue, assetKey, memo, validationError, isPending, isExpired]);
+  }, [
+    session,
+    address,
+    metaAddress,
+    amountValue,
+    assetKey,
+    memo,
+    validationError,
+    isPending,
+    isExpired,
+  ]);
 
   useEffect(() => {
+    const operation = session.capture();
+    setAllBalances({});
     setSourceBalance(null);
     setBalanceLookupError('');
 
@@ -472,13 +492,18 @@ export function StellarSend() {
           { signal: controller.signal },
           {
             signal: controller.signal,
-            onRetry: (attempt: number) => setRetryStatus(`Retrying (${attempt}/3)…`),
+            onRetry: (attempt: number) => {
+              if (!controller.signal.aborted && operation.isCurrent())
+                setRetryStatus(`Retrying (${attempt}/3)…`);
+            },
           },
         );
+        if (controller.signal.aborted || !operation.isCurrent()) return;
         setRetryStatus('');
         if (!accountRes.ok) throw new Error('Failed to load sender account');
 
         const accountData = (await accountRes.json()) as HorizonAccount;
+        if (controller.signal.aborted || !operation.isCurrent()) return;
         const balances = accountData.balances || [];
 
         // Build all-balances map for the asset picker
@@ -510,6 +535,7 @@ export function StellarSend() {
 
         setSourceBalance(parsedBalance);
       } catch (err) {
+        if (!operation.isCurrent()) return;
         setRetryStatus('');
         if (!controller.signal.aborted) {
           setBalanceLookupError(
@@ -521,7 +547,7 @@ export function StellarSend() {
           );
         }
       } finally {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && operation.isCurrent()) {
           setIsBalanceLoading(false);
         }
       }
@@ -531,7 +557,7 @@ export function StellarSend() {
       controller.abort();
       globalThis.clearTimeout(timeout);
     };
-  }, [address, amountError, amountValue, assetKey]);
+  }, [session, address, amountError, amountValue, assetKey]);
 
   const assetInfo = getAssetByKey(assetKey);
 
@@ -573,7 +599,16 @@ export function StellarSend() {
   const isUnknownRecipient =
     recipient && !isKnownAddress(recipient) && !isKnownRecipient(recipient);
 
+  useEffect(() => {
+    setStealthResult(null);
+    setTxHash(null);
+    setIsSuccess(false);
+    setIsPending(false);
+    setRetryStatus('');
+  }, [session]);
+
   const handleSend = useCallback(async () => {
+    const operation = session.capture();
     const blocked = transactionBlockReason();
     if (blocked) {
       setError(blocked);
@@ -615,8 +650,10 @@ export function StellarSend() {
       let operationId: string;
       try {
         operationId = await reserveSubmissionOperationId(draft, operationIdOverrideRef.current);
+        operation.assertCurrent();
         submissionDraftRef.current = { draft, operationId };
       } catch (storageError) {
+        if (!operation.isCurrent()) return;
         setError(
           storageError instanceof Error ? storageError.message : 'Could not save operation ID.',
         );
@@ -664,10 +701,13 @@ export function StellarSend() {
       memo: memo.trim(),
     });
 
-    const onRetry = (attempt: number) => setRetryStatus(`Retrying (${attempt}/3)…`);
+    const onRetry = (attempt: number) => {
+      if (operation.isCurrent()) setRetryStatus(`Retrying (${attempt}/3)…`);
+    };
 
     try {
       operationId = await reserveSubmissionOperationId(draft, operationIdOverrideRef.current);
+      operation.assertCurrent();
       submissionDraftRef.current = { draft, operationId };
       const metaAddress = recipient;
       if (!metaAddress.startsWith('st:xlm:')) {
@@ -698,6 +738,7 @@ export function StellarSend() {
       const sendAsset = currentAssetInfo.toAsset();
 
       const accountRes = await fetchWithRetry(`${horizonUrl}/accounts/${address}`, {}, { onRetry });
+      operation.assertCurrent();
       setRetryStatus('');
       if (!accountRes.ok) throw new Error('Failed to load sender account');
       const accountData = (await accountRes.json()) as HorizonAccount;
@@ -714,9 +755,10 @@ export function StellarSend() {
       } catch {
         // Transient network error on existence check — assume not created yet
       } finally {
-        setRetryStatus('');
+        if (operation.isCurrent()) setRetryStatus('');
       }
 
+      operation.assertCurrent();
       const classicTx = buildPaymentTransaction({
         sourceAccount,
         destination: result.stealthAddress,
@@ -764,7 +806,7 @@ export function StellarSend() {
         throw intentError;
       }
 
-      const signedXdr = await signTransaction(classicTx.toXDR());
+      const signedXdr = await operation.run(() => signTransaction(classicTx.toXDR()));
       const signedCheck = verifyStellarSignedTransaction(classicTx, signedXdr, networkPassphrase);
       if (!signedCheck.ok) {
         setSimulation(emptyStellarSendSimulation());
@@ -794,7 +836,10 @@ export function StellarSend() {
         operationId,
         txHashHex,
         signedXdr,
-        () => broadcastStellarTransaction(signedXdr, txHashHex, horizonUrl),
+        () => {
+          operation.assertCurrent();
+          return broadcastStellarTransaction(signedXdr, txHashHex, horizonUrl);
+        },
         {
           stealthAddress: result.stealthAddress,
           ephemeralPubKey: Array.from(result.ephemeralPubKey, (byte) =>
@@ -802,8 +847,10 @@ export function StellarSend() {
           ).join(''),
           viewTag: result.viewTag,
         },
+        operation.assertCurrent,
       );
 
+      operation.assertCurrent();
       setTxHash(submittedHash);
 
       // Add recipient to history after successful send
@@ -817,6 +864,7 @@ export function StellarSend() {
         const announcerContract = new Contract(getStellarContractId('announcer'));
 
         const freshRes = await fetchWithRetry(`${horizonUrl}/accounts/${address}`, {}, { onRetry });
+        operation.assertCurrent();
         setRetryStatus('');
         const freshData = await freshRes.json();
         const freshAccount = new Account(address, freshData.sequence);
@@ -834,6 +882,7 @@ export function StellarSend() {
         const simulated: unknown = await withRetry(() => soroban.simulateTransaction(announceTx), {
           onRetry,
         });
+        operation.assertCurrent();
         setRetryStatus('');
         if (
           simulated &&
@@ -847,7 +896,7 @@ export function StellarSend() {
             )
             .build();
 
-          const signedAnnounce = await signTransaction(assembled.toXDR());
+          const signedAnnounce = await operation.run(() => signTransaction(assembled.toXDR()));
           const announceCheck = verifyStellarSignedTransaction(
             assembled,
             signedAnnounce,
@@ -856,6 +905,7 @@ export function StellarSend() {
           if (!announceCheck.ok) {
             throw new Error('Announcer payload did not match the confirmed contract call');
           }
+          operation.assertCurrent();
           await soroban.sendTransaction(
             TransactionBuilder.fromXDR(signedAnnounce, networkPassphrase),
           );
@@ -863,17 +913,20 @@ export function StellarSend() {
       } catch {
         // Announcement is best-effort — payment already succeeded
       } finally {
-        setRetryStatus('');
+        if (operation.isCurrent()) setRetryStatus('');
       }
 
+      operation.assertCurrent();
       setIsSuccess(true);
       updateActivity(txHashHex, 'confirmed');
       try {
         await releaseSubmissionDraft(draft, operationId);
       } catch {
-        setError('Transaction submitted, but its retry state could not be cleared.');
+        if (operation.isCurrent())
+          setError('Transaction submitted, but its retry state could not be cleared.');
       }
     } catch (err) {
+      if (!operation.isCurrent()) return;
       setRetryStatus('');
       if (txHashHex && !(err instanceof TransactionSubmissionUnknownError)) {
         updateActivity(txHashHex, 'failed');
@@ -898,9 +951,11 @@ export function StellarSend() {
       setError(message);
     } finally {
       finishTransaction();
+      if (!operation.isCurrent()) return;
       setIsPending(false);
     }
   }, [
+    session,
     address,
     recipient,
     amount,

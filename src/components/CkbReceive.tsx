@@ -1,4 +1,5 @@
-import { useState, useCallback } from 'react';
+import { useCkbWalletSession } from '@/hooks/useChainWalletSession';
+import { useState, useCallback, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ccc } from '@ckb-ccc/connector-react';
 import {
@@ -89,13 +90,24 @@ export function CkbReceive() {
   const signer = ccc.useSigner();
   const { ckbKeys, ckbMetaAddress, setCkbKeys, setCkbMetaAddress } = useStealthKeys();
 
+  const session = useCkbWalletSession([ckbKeys]);
+
   const [isDerivingKeys, setIsDerivingKeys] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
   const [matched, setMatched] = useState<MatchedStealthCell[]>([]);
   const [hasScanned, setHasScanned] = useState(false);
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    setMatched([]);
+    setHasScanned(false);
+    setIsScanning(false);
+    setIsDerivingKeys(false);
+    setError('');
+  }, [session]);
+
   const deriveKeys = useCallback(async () => {
+    const operation = session.capture();
     if (!signer) {
       setError(t('ckb.connectWalletFirst'));
       return;
@@ -103,7 +115,11 @@ export function CkbReceive() {
     setIsDerivingKeys(true);
     setError('');
     try {
-      const sig = await (signer as any).signMessageRaw(STEALTH_SIGNING_MESSAGE);
+      const account = await operation.run(() => signer.getRecommendedAddress());
+      const sig = await operation.run(() =>
+        (signer as any).signMessageRaw(STEALTH_SIGNING_MESSAGE),
+      );
+      if ((await operation.run(() => signer.getRecommendedAddress())) !== account) return;
       const sigStr = typeof sig === 'string' ? sig : `0x${Buffer.from(sig).toString('hex')}`;
       const sigHex = sigStr.startsWith('0x') ? sigStr : `0x${sigStr}`;
 
@@ -113,23 +129,28 @@ export function CkbReceive() {
         );
       }
 
+      operation.assertCurrent();
       const derived = deriveStealthKeys(sigHex as HexString);
       setCkbKeys(derived);
       const meta = encodeStealthMetaAddress(derived.spendingPubKey, derived.viewingPubKey);
       setCkbMetaAddress(meta);
     } catch (err) {
+      if (!operation.isCurrent()) return;
       setError(err instanceof Error ? err.message : t('common.keyDerivationFailed'));
     } finally {
+      if (!operation.isCurrent()) return;
       setIsDerivingKeys(false);
     }
-  }, [signer, setCkbKeys, setCkbMetaAddress, t]);
+  }, [session, signer, setCkbKeys, setCkbMetaAddress, t]);
 
   const scanPayments = useCallback(async () => {
+    const operation = session.capture();
     if (!ckbKeys) return;
     setIsScanning(true);
     setError('');
     try {
-      const cells = await fetchStealthCells('ckb');
+      const cells = await operation.run(() => fetchStealthCells('ckb'));
+      operation.assertCurrent();
       const results = scanStealthCells(
         cells,
         ckbKeys.viewingKey,
@@ -140,11 +161,13 @@ export function CkbReceive() {
       setHasScanned(true);
       trackEvent('scan_triggered');
     } catch (err) {
+      if (!operation.isCurrent()) return;
       setError(err instanceof Error ? err.message : t('common.scanFailed'));
     } finally {
+      if (!operation.isCurrent()) return;
       setIsScanning(false);
     }
-  }, [ckbKeys, t]);
+  }, [session, ckbKeys, t]);
 
   if (!wallet) {
     return (

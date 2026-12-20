@@ -1,5 +1,5 @@
-import { useTransactionState } from '@/hooks/useTransactionState';
-import { transactionBlockReason } from '@/lib/transactionActivity';
+import { useSolanaWalletSession } from '@/hooks/useChainWalletSession';
+import { transactionBlockReason, beginTransactionActivity } from '@/lib/transactionActivity';
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Connection, LAMPORTS_PER_SOL } from '@solana/web3.js';
@@ -29,10 +29,11 @@ function SolanaStealthRow({
   onWithdrawn: () => void;
 }) {
   const { t } = useTranslation();
+  const session = useSolanaWalletSession([match]);
   const [balance, setBalance] = useState<string | null>(null);
   const [loadingBal, setLoadingBal] = useState(true);
   const [dest, setDest] = useState('');
-  const [withdrawing, setWithdrawing] = useTransactionState<boolean>(false, Boolean);
+  const [withdrawing, setWithdrawing] = useState(false);
   const [withdrawHash, setWithdrawHash] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [showKey, setShowKey] = useState(false);
@@ -40,21 +41,28 @@ function SolanaStealthRow({
   const scalarHex = match.stealthPrivateScalar.toString(16).padStart(64, '0');
 
   useEffect(() => {
+    const operation = session.capture();
+    setBalance(null);
+    setLoadingBal(true);
     (async () => {
       try {
         const connection = new Connection(SOLANA_NETWORK.rpcUrl, 'confirmed');
         const { PublicKey } = await import('@solana/web3.js');
         const bal = await connection.getBalance(new PublicKey(match.stealthAddress));
+        operation.assertCurrent();
         setBalance((bal / LAMPORTS_PER_SOL).toFixed(6));
       } catch {
+        if (!operation.isCurrent()) return;
         setBalance('0');
       } finally {
+        if (!operation.isCurrent()) return;
         setLoadingBal(false);
       }
     })();
-  }, [match.stealthAddress]);
+  }, [session, match.stealthAddress]);
 
   const handleWithdraw = async () => {
+    const operation = session.capture();
     const blocked = transactionBlockReason();
     if (blocked) {
       setError(blocked);
@@ -63,6 +71,7 @@ function SolanaStealthRow({
     if (!dest) return;
     setError('');
     setWithdrawing(true);
+    const finishTransaction = beginTransactionActivity('submitting');
 
     try {
       const { PublicKey, Transaction, SystemProgram } = await import('@solana/web3.js');
@@ -92,6 +101,7 @@ function SolanaStealthRow({
       tx.feePayer = stealthPubkey;
 
       const message = tx.serializeMessage();
+      operation.assertCurrent();
       const signature = signSolanaTransaction(
         message,
         match.stealthPrivateScalar,
@@ -103,12 +113,16 @@ function SolanaStealthRow({
       const txId = await connection.sendRawTransaction(tx.serialize());
       await connection.confirmTransaction(txId, 'confirmed');
 
+      operation.assertCurrent();
       setWithdrawHash(txId);
       trackEvent('withdraw');
       onWithdrawn();
     } catch (err) {
+      if (!operation.isCurrent()) return;
       setError(err instanceof Error ? err.message : t('common.transactionFailed'));
     } finally {
+      finishTransaction();
+      if (!operation.isCurrent()) return;
       setWithdrawing(false);
     }
   };
@@ -219,13 +233,24 @@ export function SolanaReceive() {
   const { connected, signMessage } = useWallet();
   const { solanaKeys, solanaMetaAddress, setSolanaKeys, setSolanaMetaAddress } = useStealthKeys();
 
+  const session = useSolanaWalletSession([solanaKeys]);
+
   const [isDerivingKeys, setIsDerivingKeys] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
   const [matched, setMatched] = useState<MatchedAnnouncement[]>([]);
   const [hasScanned, setHasScanned] = useState(false);
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    setMatched([]);
+    setHasScanned(false);
+    setIsScanning(false);
+    setIsDerivingKeys(false);
+    setError('');
+  }, [session]);
+
   const deriveKeys = useCallback(async () => {
+    const operation = session.capture();
     if (!signMessage) {
       setError(t('solana.walletSigningNotSupported'));
       return;
@@ -234,24 +259,29 @@ export function SolanaReceive() {
     setError('');
     try {
       const msgBytes = new TextEncoder().encode(STEALTH_SIGNING_MESSAGE);
-      const signature = await signMessage(msgBytes);
+      const signature = await operation.run(() => signMessage(msgBytes));
+      operation.assertCurrent();
       const derived = deriveStealthKeys(signature);
       setSolanaKeys(derived);
       const meta = encodeStealthMetaAddress(derived.spendingPubKey, derived.viewingPubKey);
       setSolanaMetaAddress(meta);
     } catch (err) {
+      if (!operation.isCurrent()) return;
       setError(err instanceof Error ? err.message : t('common.keyDerivationFailed'));
     } finally {
+      if (!operation.isCurrent()) return;
       setIsDerivingKeys(false);
     }
-  }, [signMessage, setSolanaKeys, setSolanaMetaAddress, t]);
+  }, [session, signMessage, setSolanaKeys, setSolanaMetaAddress, t]);
 
   const scanPayments = useCallback(async () => {
+    const operation = session.capture();
     if (!solanaKeys) return;
     setIsScanning(true);
     setError('');
     try {
-      const announcements = await fetchAnnouncements('solana');
+      const announcements = await operation.run(() => fetchAnnouncements('solana'));
+      operation.assertCurrent();
       const results = scanAnnouncements(
         announcements,
         solanaKeys.viewingKey,
@@ -262,11 +292,13 @@ export function SolanaReceive() {
       setHasScanned(true);
       trackEvent('scan_triggered');
     } catch (err) {
+      if (!operation.isCurrent()) return;
       setError(err instanceof Error ? err.message : t('common.scanFailed'));
     } finally {
+      if (!operation.isCurrent()) return;
       setIsScanning(false);
     }
-  }, [solanaKeys, t]);
+  }, [session, solanaKeys, t]);
 
   if (!connected) {
     return (

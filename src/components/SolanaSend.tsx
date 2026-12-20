@@ -1,4 +1,5 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useSolanaWalletSession } from '@/hooks/useChainWalletSession';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Connection,
   PublicKey,
@@ -57,6 +58,7 @@ interface ReviewedSolanaTransfer {
 
 export function SolanaSend() {
   const { t } = useTranslation();
+  const session = useSolanaWalletSession();
   const { publicKey, connected, signTransaction } = useWallet();
   const addActivity = useActivityStore((state) => state.addEntry);
   const [recipient, setRecipient] = useSendDraft<string>('solana:recipient', '');
@@ -75,9 +77,19 @@ export function SolanaSend() {
     () => (account ? solanaSubmissionScope(SOLANA_CLUSTER, account) : null),
     [account],
   );
-  const pending = usePendingChainSubmission(scope, adapter);
+  const pending = usePendingChainSubmission(scope, adapter, session);
+
+  useEffect(() => {
+    setPendingTransfer(null);
+    setStealthResult(null);
+    setIsPending(false);
+    setTxHash(null);
+    setIsSuccess(false);
+    setError('');
+  }, [session]);
 
   const handleSend = useCallback(async () => {
+    const operation = session.capture();
     if (isPending || pending.blocked) return;
     const blocked = transactionBlockReason();
     if (blocked) {
@@ -98,6 +110,7 @@ export function SolanaSend() {
     const finishTransaction = beginTransactionActivity('simulating');
 
     try {
+      operation.assertCurrent();
       const draft = JSON.stringify({
         chain: 'solana',
         network: scope.network,
@@ -120,6 +133,7 @@ export function SolanaSend() {
 
       const ix = result.instruction;
       const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash('confirmed');
+      operation.assertCurrent();
       const tx = new Transaction({ feePayer: publicKey, blockhash, lastValidBlockHeight }).add(
         new TransactionInstruction({
           programId: new PublicKey(ix.programId),
@@ -153,14 +167,17 @@ export function SolanaSend() {
         stealth,
       });
     } catch (err) {
+      if (!operation.isCurrent()) return;
       setError(err instanceof Error ? err.message : t('common.transactionFailed'));
     } finally {
       finishTransaction();
+      if (!operation.isCurrent()) return;
       setIsPending(false);
     }
-  }, [isPending, pending, connected, publicKey, scope, recipient, amount, connection, t]);
+  }, [session, isPending, pending, connected, publicKey, scope, recipient, amount, connection, t]);
 
   const handleConfirm = useCallback(async () => {
+    const operation = session.capture();
     if (!publicKey || !pendingTransfer || !scope || isPending || pending.blocked) return;
     if (pendingTransfer.intent.account !== publicKey.toBase58()) {
       setPendingTransfer(null);
@@ -185,12 +202,15 @@ export function SolanaSend() {
       pendingTransfer;
 
     try {
+      operation.assertCurrent();
       const result = await submitChainTransactionOnce({
         operationId,
         scope,
         adapter,
+        assertContext: operation.assertCurrent,
         prepare: async () => {
-          const signed = await signTransaction(transaction);
+          operation.assertCurrent();
+          const signed = await operation.run(() => signTransaction(transaction));
           const verification = verifySolanaSignedTransaction(transaction, signed);
           if (!verification.ok) {
             throw new Error(
@@ -222,6 +242,7 @@ export function SolanaSend() {
         },
       });
 
+      operation.assertCurrent();
       setPendingTransfer(null);
       const { metadata } = result.record;
       if (typeof metadata?.stealthAddress === 'string') {
@@ -263,18 +284,22 @@ export function SolanaSend() {
         );
       }
       await pending.check();
+      operation.assertCurrent();
       setIsSuccess(true);
       useActivityStore.getState().updateStatus(result.txHash, 'confirmed');
     } catch (err) {
+      if (!operation.isCurrent()) return;
       setPendingTransfer(null);
       if (!isAmbiguousSubmissionError(err) && !txHash) setStealthResult(null);
       setError(err instanceof Error ? err.message : t('common.transactionFailed'));
     } finally {
       finishTransaction();
+      if (!operation.isCurrent()) return;
       setIsPending(false);
       pending.refresh();
     }
   }, [
+    session,
     publicKey,
     pendingTransfer,
     scope,
