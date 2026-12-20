@@ -21,6 +21,7 @@ import {
   SCHEME_ID,
 } from '@wraith-protocol/sdk/chains/stellar';
 import { useTranslation } from 'react-i18next';
+import { isVolatileStorageMode } from '@/lib/storageResilience';
 import { useStellarWallet } from '@/context/StellarWalletContext';
 import { useContacts } from '@/store/contactsStore';
 import { useNameHistory } from '@/store/nameHistoryStore';
@@ -186,7 +187,6 @@ export function StellarSend() {
           capturedAt: Date.now(),
         });
         if (!queued) {
-          const { isVolatileStorageMode } = await import('@/lib/storageResilience');
           setScannerError(
             isVolatileStorageMode()
               ? 'Browser storage is unavailable, so this scan could not be safely persisted. You can still review it now, but it will not survive reload.'
@@ -636,7 +636,6 @@ export function StellarSend() {
         source: paramTo ? 'payment-link' : 'form',
       });
       if (!queued) {
-        const { isVolatileStorageMode } = await import('@/lib/storageResilience');
         setError(
           isVolatileStorageMode()
             ? 'Browser storage is unavailable, so this pending payment could not be safely persisted. Reconnect storage or retry when persistence is available.'
