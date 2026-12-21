@@ -69,7 +69,7 @@
     "react-dom": "^19.0.0",
     "react-i18next": "^15.5.1",
     "react-qr-reader": "3.0.0-beta-1",
-    "react-router-dom": "^7.18.4",
+    "react-router-dom": "^7.18.5",
     "viem": "^2.57.7",
     "wagmi": "^2.19.5",
     "workbox-cacheable-response": "^7.4.1",
@@ -140,6 +140,7 @@
     "overrides": {
       "axios": "1.20.0",
       "browserslist": "4.29.3",
+      "cross-spawn": "7.1.1",
       "form-data": "4.0.6",
       "follow-redirects": "1.16.2",
       "hono": "4.13.13",
@@ -148,9 +149,8 @@
       "shell-quote": "1.12.0",
       "socket.io-parser": "4.2.7",
       "@stellar/stellar-sdk>toml": "5.0.1",
-      "engine.io-client>ws": "8.22.0",
-      "ethers>ws": "8.22.0",
-      "viem>ws": "8.22.0",
+      "ws@^7": "7.5.14",
+      "ws@^8": "8.23.0",
       "zod": "4.6.6"
     }
   },
