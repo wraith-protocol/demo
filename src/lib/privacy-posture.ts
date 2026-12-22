@@ -1,3 +1,5 @@
+import { INVALID_URL_LABEL } from './redactUrl';
+
 export type PrivacyPosture = 'strict' | 'relaxed';
 
 export interface RpcRoute {
@@ -18,9 +20,9 @@ function normalizeRpcUrl(url: string): string {
 
 export function getRpcHost(url: string): string {
   try {
-    return new URL(url).host;
+    return new URL(url).host || INVALID_URL_LABEL;
   } catch {
-    return url;
+    return INVALID_URL_LABEL;
   }
 }
 

@@ -218,6 +218,17 @@ describe('Stellar RPC event pagination', () => {
     ).rejects.toMatchObject({ name: 'StellarRpcHttpError', status: 502 });
   });
 
+  it('keeps endpoint credentials out of error messages', () => {
+    const url = 'https://operator:hunter2@rpc.example.com/?token=query-token';
+    for (const error of [
+      new StellarRpcHttpError(url, 'getEvents', 401, 'Unauthorized'),
+      new StellarRpcTimeoutError(url, 'getEvents', 20),
+    ]) {
+      expect(error.message).toContain('rpc.example.com');
+      expect(error.message).not.toMatch(/operator|hunter2|query-token/);
+    }
+  });
+
   it('validates the JSON-RPC envelope and result shape', async () => {
     mockRpc(() => new Response('<html>not json</html>'));
     await expect(
