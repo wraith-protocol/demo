@@ -17,6 +17,7 @@
     "secrets:scan": "node scripts/secret-scan-gate.mjs",
     "secrets:gate": "node scripts/secret-scan-gate.mjs --ci",
     "build:budget-check": "node scripts/bundle-budget-gate.mjs",
+    "i18n:check": "node scripts/i18n-gate.mjs",
     "prepare": "husky",
     "test:e2e": "playwright test",
     "test:e2e:stellar": "playwright test e2e/stellar.spec.ts --project=chromium",

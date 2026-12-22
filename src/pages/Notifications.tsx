@@ -1,10 +1,11 @@
 import { useState, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useNotificationsStore, type NotificationEntry } from '@/stores/notificationsStore';
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 
-function formatTs(ts: number): string {
-  return new Date(ts).toLocaleString(undefined, {
+function formatTs(ts: number, locale: string): string {
+  return new Date(ts).toLocaleString(locale, {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
@@ -38,12 +39,16 @@ function NotificationRow({
   onMarkRead,
   onMarkUnread,
   onRemove,
+  locale,
 }: {
   n: NotificationEntry;
   onMarkRead: (id: string) => void;
   onMarkUnread: (id: string) => void;
   onRemove: (id: string) => void;
+  locale: string;
 }) {
+  const { t } = useTranslation();
+
   return (
     <div
       className={`flex flex-col gap-3 border p-4 transition-colors ${
@@ -54,7 +59,12 @@ function NotificationRow({
     >
       <div className="flex items-start justify-between gap-4">
         <div className="flex items-center gap-2">
-          {!n.read && <span className="h-2 w-2 flex-shrink-0 bg-tertiary" aria-label="unread" />}
+          {!n.read && (
+            <span
+              className="h-2 w-2 flex-shrink-0 bg-tertiary"
+              aria-label={t('notifications.unread')}
+            />
+          )}
           <span
             className={`font-heading text-sm font-bold uppercase tracking-wider ${
               n.read ? 'text-on-surface-variant' : 'text-on-surface'
@@ -64,7 +74,7 @@ function NotificationRow({
           </span>
         </div>
         <span className="flex-shrink-0 font-mono text-[10px] text-outline">
-          {formatTs(n.timestamp)}
+          {formatTs(n.timestamp, locale)}
         </span>
       </div>
 
@@ -74,19 +84,19 @@ function NotificationRow({
         <div className="flex flex-wrap gap-x-6 gap-y-1 border-t border-outline-variant pt-2">
           {n.amount && (
             <span className="font-mono text-[10px] text-outline">
-              <span className="uppercase tracking-widest">Amount </span>
+              <span className="uppercase tracking-widest">{t('common.amount')} </span>
               <span className="text-on-surface">{n.amount}</span>
             </span>
           )}
           {n.asset && (
             <span className="font-mono text-[10px] text-outline">
-              <span className="uppercase tracking-widest">Asset </span>
+              <span className="uppercase tracking-widest">{t('notifications.asset')} </span>
               <span className="text-on-surface">{n.asset}</span>
             </span>
           )}
           {n.sender && (
             <span className="font-mono text-[10px] text-outline">
-              <span className="uppercase tracking-widest">Sender </span>
+              <span className="uppercase tracking-widest">{t('notifications.sender')} </span>
               <span className="text-on-surface" title={n.sender}>
                 {n.sender.length > 28
                   ? `${n.sender.slice(0, 10)}…${n.sender.slice(-10)}`
@@ -103,21 +113,21 @@ function NotificationRow({
             onClick={() => onMarkUnread(n.id)}
             className="font-mono text-[10px] uppercase tracking-widest text-outline transition-colors hover:text-on-surface-variant"
           >
-            Mark unread
+            {t('notifications.markUnread')}
           </button>
         ) : (
           <button
             onClick={() => onMarkRead(n.id)}
             className="font-mono text-[10px] uppercase tracking-widest text-outline transition-colors hover:text-on-surface-variant"
           >
-            Mark read
+            {t('notifications.markRead')}
           </button>
         )}
         <button
           onClick={() => onRemove(n.id)}
           className="font-mono text-[10px] uppercase tracking-widest text-outline transition-colors hover:text-error"
         >
-          Delete
+          {t('notifications.delete')}
         </button>
       </div>
     </div>
@@ -127,6 +137,7 @@ function NotificationRow({
 // ─── page ───────────────────────────────────────────────────────────────────
 
 export default function Notifications() {
+  const { t, i18n } = useTranslation();
   const { notifications, markRead, markUnread, markAllRead, removeNotification, clearAll, search } =
     useNotificationsStore();
 
@@ -134,6 +145,8 @@ export default function Notifications() {
   const [sinceDate, setSinceDate] = useState('');
   const [untilDate, setUntilDate] = useState('');
   const [showUnreadOnly, setShowUnreadOnly] = useState(false);
+  const [announcement, setAnnouncement] = useState('');
+  const locale = i18n.resolvedLanguage ?? i18n.language;
 
   const unreadCount = useMemo(() => notifications.filter((n) => !n.read).length, [notifications]);
 
@@ -152,11 +165,11 @@ export default function Notifications() {
       {/* ── heading ── */}
       <section className="flex flex-col gap-2">
         <span className="font-mono text-[10px] uppercase tracking-widest text-outline">
-          Notification History
+          {t('notifications.history')}
         </span>
         <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
           <h1 className="font-heading text-[28px] font-bold uppercase tracking-tight text-on-surface">
-            Notifications
+            {t('notifications.title')}
             {unreadCount > 0 && (
               <span className="ml-3 bg-tertiary px-2 py-0.5 font-mono text-xs font-normal text-surface">
                 {unreadCount}
@@ -166,18 +179,24 @@ export default function Notifications() {
           <div className="flex gap-3">
             {unreadCount > 0 && (
               <button
-                onClick={() => markAllRead()}
+                onClick={() => {
+                  markAllRead();
+                  setAnnouncement(t('notifications.allMarkedRead'));
+                }}
                 className="font-mono text-[10px] uppercase tracking-widest text-outline transition-colors hover:text-on-surface-variant"
               >
-                Mark all read
+                {t('notifications.markAllRead')}
               </button>
             )}
             {notifications.length > 0 && (
               <button
-                onClick={() => clearAll()}
+                onClick={() => {
+                  clearAll();
+                  setAnnouncement(t('notifications.clearedAll'));
+                }}
                 className="font-mono text-[10px] uppercase tracking-widest text-outline transition-colors hover:text-error"
               >
-                Clear all
+                {t('notifications.clearAll')}
               </button>
             )}
           </div>
@@ -187,7 +206,7 @@ export default function Notifications() {
       {/* ── search + filter ── */}
       <section className="flex flex-col gap-4 border border-outline-variant p-4">
         <span className="font-mono text-[10px] uppercase tracking-widest text-outline">
-          Search &amp; Filter
+          {t('notifications.searchFilter')}
         </span>
 
         {/* search input */}
@@ -195,16 +214,16 @@ export default function Notifications() {
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search amount, asset, sender, message…"
+          placeholder={t('notifications.searchPlaceholder')}
           className="w-full border border-outline bg-surface px-3 py-2 font-mono text-sm text-on-surface placeholder-outline outline-none transition-colors focus:border-tertiary"
-          aria-label="Search notifications"
+          aria-label={t('notifications.searchAriaLabel')}
         />
 
         {/* date range + unread filter */}
         <div className="flex flex-wrap items-end gap-4">
           <div className="flex flex-col gap-1">
             <label className="font-mono text-[10px] uppercase tracking-widest text-outline">
-              From
+              {t('notifications.from')}
             </label>
             <input
               type="date"
@@ -216,7 +235,7 @@ export default function Notifications() {
           </div>
           <div className="flex flex-col gap-1">
             <label className="font-mono text-[10px] uppercase tracking-widest text-outline">
-              To
+              {t('notifications.to')}
             </label>
             <input
               type="date"
@@ -235,7 +254,7 @@ export default function Notifications() {
               onChange={(e) => setShowUnreadOnly(e.target.checked)}
               className="h-4 w-4 accent-tertiary"
             />
-            Unread only
+            {t('notifications.unreadOnly')}
           </label>
 
           {(query || sinceDate || untilDate || showUnreadOnly) && (
@@ -248,7 +267,7 @@ export default function Notifications() {
               }}
               className="pb-2 font-mono text-[10px] uppercase tracking-widest text-outline transition-colors hover:text-on-surface-variant"
             >
-              Reset
+              {t('notifications.reset')}
             </button>
           )}
         </div>
@@ -257,20 +276,25 @@ export default function Notifications() {
       {/* ── results ── */}
       <section className="flex flex-col gap-2">
         <div className="flex items-center justify-between">
-          <span className="font-mono text-[10px] uppercase tracking-widest text-outline">
-            {filtered.length} result{filtered.length !== 1 ? 's' : ''}
+          <span
+            role="status"
+            aria-live="polite"
+            className="font-mono text-[10px] uppercase tracking-widest text-outline"
+          >
+            {t('notifications.resultCount', { count: filtered.length })}
           </span>
         </div>
+        <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+          {announcement}
+        </span>
 
         {notifications.length === 0 && (
-          <p className="font-body text-sm text-on-surface-variant">
-            No notifications yet. Stealth payment alerts from the service worker will appear here.
-          </p>
+          <p className="font-body text-sm text-on-surface-variant">{t('notifications.empty')}</p>
         )}
 
         {notifications.length > 0 && filtered.length === 0 && (
           <p className="font-body text-sm text-on-surface-variant">
-            No notifications match the current filters.
+            {t('notifications.noMatches')}
           </p>
         )}
 
@@ -279,9 +303,19 @@ export default function Notifications() {
             <NotificationRow
               key={n.id}
               n={n}
-              onMarkRead={markRead}
-              onMarkUnread={markUnread}
-              onRemove={removeNotification}
+              locale={locale}
+              onMarkRead={(id) => {
+                markRead(id);
+                setAnnouncement(t('notifications.markedRead'));
+              }}
+              onMarkUnread={(id) => {
+                markUnread(id);
+                setAnnouncement(t('notifications.markedUnread'));
+              }}
+              onRemove={(id) => {
+                removeNotification(id);
+                setAnnouncement(t('notifications.deleted'));
+              }}
             />
           ))}
         </div>
