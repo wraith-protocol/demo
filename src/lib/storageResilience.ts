@@ -185,6 +185,44 @@ export function probePersistentStorage(storage: Storage | null = getBrowserStora
   }
 }
 
+function canUseStorage(storage: Storage | null): storage is Storage {
+  return storage !== null && probePersistentStorage(storage);
+}
+
+export function flushVolatileMemoryToStorage(
+  storage: Storage | null = getBrowserStorage(),
+): boolean {
+  if (!canUseStorage(storage)) {
+    reportStorageFailure(new Error('localStorage is unavailable'), 'flush volatile memory');
+    return false;
+  }
+
+  const pendingWrites: Array<{ storeName: string; key: string; value: string }> = [];
+  for (const [storeName, store] of memoryStores.entries()) {
+    for (const [key, value] of store.entries()) {
+      pendingWrites.push({ storeName, key, value });
+    }
+  }
+
+  try {
+    for (const entry of pendingWrites) {
+      storage.setItem(entry.key, entry.value);
+    }
+  } catch (error) {
+    reportStorageFailure(error, 'flush volatile memory');
+    return false;
+  }
+
+  for (const entry of pendingWrites) {
+    const store = memoryStores.get(entry.storeName);
+    store?.delete(entry.key);
+    if (store && store.size === 0) memoryStores.delete(entry.storeName);
+  }
+
+  markStorageHealthy();
+  return true;
+}
+
 export function syncStorageHealth(): StorageHealth {
   const storage = getBrowserStorage();
   if (!storage) {
@@ -193,6 +231,10 @@ export function syncStorageHealth(): StorageHealth {
   }
   if (!probePersistentStorage(storage)) {
     reportStorageFailure(new Error('localStorage rejected a probe write'));
+    return health;
+  }
+  if (memoryStores.size > 0) {
+    flushVolatileMemoryToStorage(storage);
     return health;
   }
   markStorageHealthy();

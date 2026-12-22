@@ -70,6 +70,37 @@ describe('storageResilience', () => {
     expect(getStorageHealth().persistent).toBe(true);
   });
 
+  it('flushes buffered volatile data before reporting recovery', () => {
+    const denied = {
+      getItem: vi.fn(() => null),
+      setItem: vi.fn(() => {
+        throw new DOMException('Denied', 'SecurityError');
+      }),
+      removeItem: vi.fn(),
+      clear: vi.fn(),
+      key: vi.fn(() => null),
+      length: 0,
+    } as unknown as Storage;
+    vi.stubGlobal('localStorage', denied);
+
+    const resilient = createResilientStorage('wraith-activity-storage');
+    expect(() => resilient.setItem('state', '{"entries":[{"id":"tx-1"}]}')).not.toThrow();
+    expect(getStorageHealth().volatile).toBe(true);
+
+    const restored = new MemoryStorage();
+    vi.stubGlobal('localStorage', restored);
+    const next = syncStorageHealth();
+
+    expect(next.volatile).toBe(false);
+    expect(restored.getItem('state')).toBe('{"entries":[{"id":"tx-1"}]}');
+
+    // Simulate reload: a new storage adapter reads from persisted localStorage.
+    clearVolatileMemory();
+    markStorageHealthy();
+    const afterReload = createResilientStorage('wraith-activity-storage');
+    expect(afterReload.getItem('state')).toBe('{"entries":[{"id":"tx-1"}]}');
+  });
+
   it('resilient storage keeps values in memory when set fails', () => {
     const storage = {
       getItem: vi.fn(() => null),

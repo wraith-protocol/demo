@@ -14,7 +14,7 @@ import {
 } from '@/lib/stellar/recoveryKit';
 import { useNotificationSW } from '@/hooks/useNotificationSW';
 import { useStorageHealth } from '@/hooks/useStorageHealth';
-import { syncStorageHealth, safeLocalStorageSetItem } from '@/lib/storageResilience';
+import { safeLocalStorageSetItem, syncStorageHealth } from '@/lib/storageResilience';
 import { DEFAULT_RELAY_URL } from '@/lib/pushRelay';
 
 type ScanningStrategy = 'fast' | 'balanced' | 'full';
@@ -478,7 +478,7 @@ export default function Settings() {
               Retry storage
             </button>
             <span className="self-center font-mono text-[10px] text-on-surface-variant">
-              Existing in-memory data stays usable; reload after restoring storage.
+              Existing in-memory data stays usable; retry to save it once storage is restored.
             </span>
           </div>
         )}
