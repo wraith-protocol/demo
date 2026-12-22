@@ -4,8 +4,9 @@
     "ref": "develop",
     "path": "deployments/manifest.json",
     "commit": "b8974c1b7519f85a1f558f685b875fd914c58d72",
-    "manifestSha": "471cc3b55708270c8e7a9418351877e39d3f86f0",
-    "canonicalUrl": "https://raw.githubusercontent.com/wraith-protocol/contracts/develop/deployments/manifest.json"
+    "manifestSha": "38c716901996f8a79ad4fde5e0ea54a8f9eec9c59d72c60b5a2d001b8869af12",
+    "canonicalUrl": "https://raw.githubusercontent.com/wraith-protocol/contracts/develop/deployments/manifest.json",
+    "manifestSha256": "38c716901996f8a79ad4fde5e0ea54a8f9eec9c59d72c60b5a2d001b8869af12"
   },
   "manifest": {
     "$schema": "./schema/v1.json",

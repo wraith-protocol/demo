@@ -17,6 +17,7 @@
  *  - when canonical manifest includes a Stellar deployment entry, its IDs must
  *    match the demo/pinned record (drift fails closed)
  */
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -107,6 +108,9 @@ function normalizePinned(pinned) {
     if (!isNonEmptyString(source[key]))
       throw new Error(`Pinned manifest source.${key} is required.`);
   }
+  if (!/^[0-9a-f]{64}$/.test(source.manifestSha)) {
+    throw new Error('Pinned manifest source.manifestSha must be a SHA-256 hex digest.');
+  }
   if (source.repo !== 'wraith-protocol/contracts') {
     throw new Error(
       `Pinned manifest source.repo must be wraith-protocol/contracts (got ${source.repo}).`,
@@ -134,6 +138,12 @@ function expectedFromPinned(pinned) {
   return pinned.demo.stellar;
 }
 
+const CANONICAL_STELLAR_CONTRACT_NAMES = {
+  announcer: new Set(['wraith-stealth-announcer', 'stealth-announcer']),
+  registry: new Set(['wraith-stealth-registry', 'stealth-registry']),
+  names: new Set(['wraith-names', 'names']),
+};
+
 function canonicalStellarEntries(pinned) {
   const map = new Map();
   for (const dep of pinned.manifest.deployments) {
@@ -142,17 +152,30 @@ function canonicalStellarEntries(pinned) {
     for (const contract of Array.isArray(dep.contracts) ? dep.contracts : []) {
       if (!isRecord(contract) || !isNonEmptyString(contract.name) || !isNonEmptyString(contract.id))
         continue;
-      if (contract.name === 'wraith-stealth-announcer') ids.announcer = contract.id;
-      if (contract.name === 'wraith-stealth-registry') ids.registry = contract.id;
-      if (contract.name === 'wraith-names') ids.names = contract.id;
+      if (CANONICAL_STELLAR_CONTRACT_NAMES.announcer.has(contract.name))
+        ids.announcer = contract.id;
+      if (CANONICAL_STELLAR_CONTRACT_NAMES.registry.has(contract.name)) ids.registry = contract.id;
+      if (CANONICAL_STELLAR_CONTRACT_NAMES.names.has(contract.name)) ids.names = contract.id;
     }
     map.set(dep.network, ids);
   }
   return map;
 }
 
+function sha256Hex(text) {
+  // Node 18+ provides crypto.webcrypto-less createHash via node:crypto.
+  return crypto.createHash('sha256').update(text).digest('hex');
+}
+
 function main() {
   const pinned = normalizePinned(readJson(PINNED_PATH));
+  const canonicalJson = `${JSON.stringify(pinned.manifest, null, 2)}\n`;
+  const manifestSha = sha256Hex(canonicalJson);
+  if (manifestSha !== pinned.source.manifestSha) {
+    fail(
+      `Pinned canonical manifest SHA-256 mismatch (expected ${pinned.source.manifestSha}, got ${manifestSha}). The pinned source metadata must describe the exact canonical manifest content.`,
+    );
+  }
   const demo = parseDemoManifest(fs.readFileSync(DEMO_MANIFEST_PATH, 'utf8'));
   const expected = expectedFromPinned(pinned);
   const canonical = canonicalStellarEntries(pinned);
@@ -209,7 +232,7 @@ function main() {
 
   if (process.exitCode) process.exit(process.exitCode);
   console.log(
-    `deployment-manifest: ok (pinned ${pinned.source.repo}@${pinned.source.commit.slice(0, 12)} ${pinned.source.path}, sha ${pinned.source.manifestSha.slice(0, 12)})`,
+    `deployment-manifest: ok (pinned ${pinned.source.repo}@${pinned.source.commit.slice(0, 12)} ${pinned.source.path}, sha256 ${pinned.source.manifestSha.slice(0, 12)})`,
   );
 }
 

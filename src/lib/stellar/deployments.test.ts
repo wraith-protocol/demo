@@ -30,11 +30,20 @@ describe('Stellar deployment manifest', () => {
     expect(STELLAR_DEPLOYMENT_MANIFEST).toEqual(pinned.demo.stellar);
   });
 
-  it('records canonical source metadata for the pinned revision', () => {
+  it('records canonical source metadata for the pinned revision', async () => {
     expect(pinned.source.repo).toBe('wraith-protocol/contracts');
     expect(pinned.source.path).toBe('deployments/manifest.json');
     expect(pinned.source.commit).toMatch(/^[0-9a-f]{40}$/);
-    expect(pinned.source.manifestSha).toMatch(/^[0-9a-f]{40}$/);
+    expect(pinned.source.manifestSha).toMatch(/^[0-9a-f]{64}$/);
+    const canonicalJson = `${JSON.stringify(pinned.manifest, null, 2)}\n`;
+    const expectedSha = Array.from(
+      new Uint8Array(
+        await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonicalJson)),
+      ),
+    )
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+    expect(pinned.source.manifestSha).toBe(expectedSha);
   });
 
   it('only lists contract addresses the SDK accepts', () => {
@@ -48,6 +57,80 @@ describe('Stellar deployment manifest', () => {
   it('is what the app resolves, so no call site can drift from it', () => {
     expect(getStellarContractId('announcer', 'testnet')).toBe(ANNOUNCER_TESTNET);
     expect(getStellarContractId('registry', 'testnet')).toBe(REGISTRY_TESTNET);
+  });
+
+  it('recognizes canonical Stellar contract name forms and fails on changed IDs', async () => {
+    const { readFileSync, mkdtempSync, writeFileSync, rmSync, mkdirSync } = await import('node:fs');
+    const { createHash } = await import('node:crypto');
+    const { execFileSync } = await import('node:child_process');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+
+    const scriptPath = new URL(
+      '../../../scripts/check-stellar-deployment-manifest.mjs',
+      import.meta.url,
+    );
+    const script = readFileSync(scriptPath, 'utf8');
+    for (const name of [
+      'stealth-announcer',
+      'stealth-registry',
+      'wraith-stealth-announcer',
+      'wraith-stealth-registry',
+    ]) {
+      expect(script).toContain(`'${name}'`);
+    }
+
+    const runCheck = (mutated: unknown) => {
+      const dir = mkdtempSync(join(tmpdir(), 'stellar-manifest-'));
+      try {
+        mkdirSync(join(dir, 'src/lib/stellar'), { recursive: true });
+        mkdirSync(join(dir, 'scripts'), { recursive: true });
+        writeFileSync(
+          join(dir, 'src/lib/stellar/canonical-manifest.pinned.json'),
+          JSON.stringify(mutated, null, 2) + '\n',
+        );
+        writeFileSync(
+          join(dir, 'src/lib/stellar/deployment-manifest.ts'),
+          readFileSync(new URL('./deployment-manifest.ts', import.meta.url), 'utf8'),
+        );
+        writeFileSync(join(dir, 'scripts/check-stellar-deployment-manifest.mjs'), script);
+        execFileSync('node', ['scripts/check-stellar-deployment-manifest.mjs'], {
+          cwd: dir,
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        return { ok: true, output: '' };
+      } catch (e: any) {
+        return { ok: false, output: String(e.stderr || e.stdout || e.message) };
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+
+    const cases = [
+      { canonicalName: 'stealth-announcer', contract: 'announcer' },
+      { canonicalName: 'stealth-registry', contract: 'registry' },
+    ] as const;
+
+    for (const c of cases) {
+      const mutated = structuredClone(pinned) as any;
+      mutated.manifest.deployments.push({
+        chain: 'stellar',
+        network: 'stellar-testnet',
+        networkId: 'Test SDF Network ; September 2015',
+        rpcUrl: 'https://soroban-testnet.stellar.org',
+        recordedBy: 'test',
+        contracts: [{ name: c.canonicalName, id: StrKey.encodeContract(Buffer.alloc(32, 7)) }],
+      });
+      mutated.source.manifestSha = createHash('sha256')
+        .update(`${JSON.stringify(mutated.manifest, null, 2)}\n`)
+        .digest('hex');
+
+      const result = runCheck(mutated);
+      expect(result.ok).toBe(false);
+      expect(result.output).toMatch(/Canonical manifest drift detected/);
+      expect(result.output).toContain(`testnet.${c.contract}`);
+    }
   });
 
   it('binds each contract to at most one network', () => {
