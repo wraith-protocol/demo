@@ -5,6 +5,7 @@ import {
   parsePushPayload,
   type NotificationDeliveryDependencies,
 } from './notificationPayload';
+import type { NotificationIdentity } from '../lib/notificationIdentity';
 
 const origin = 'https://demo.wraith.example';
 const validPayload = {
@@ -20,7 +21,13 @@ const validPayload = {
   url: '/notifications?match=abc123',
 };
 
-function createDependencies(ids = new Set<string>()) {
+function createDependencies(
+  ids = new Set<string>(),
+  activeIdentity: NotificationIdentity | null = {
+    owner: validPayload.owner,
+    network: validPayload.network,
+  },
+) {
   const show = vi.fn(async () => undefined);
   const broadcast = vi.fn(async () => undefined);
   const dependencies: NotificationDeliveryDependencies = {
@@ -32,6 +39,7 @@ function createDependencies(ids = new Set<string>()) {
     release: async (id) => {
       ids.delete(id);
     },
+    getActiveIdentity: async () => activeIdentity,
     show,
     broadcast,
   };
@@ -85,7 +93,10 @@ describe('push notification payloads', () => {
   it('deduplicates independently for each owner and network', async () => {
     const persistedIds = new Set<string>();
     const first = createDependencies(persistedIds);
-    const anotherOwner = createDependencies(persistedIds);
+    const anotherOwner = createDependencies(persistedIds, {
+      owner: 'b'.repeat(64),
+      network: validPayload.network,
+    });
 
     await expect(
       deliverPushNotification(JSON.stringify(validPayload), origin, first.dependencies),
@@ -97,6 +108,56 @@ describe('push notification payloads', () => {
         anotherOwner.dependencies,
       ),
     ).resolves.toBe('delivered');
+  });
+
+  it('suppresses an old wallet push after switching to a different wallet', async () => {
+    const activeWalletB: NotificationIdentity = {
+      owner: 'b'.repeat(64),
+      network: validPayload.network,
+    };
+    const { dependencies, show, broadcast } = createDependencies(new Set(), activeWalletB);
+
+    await expect(
+      deliverPushNotification(JSON.stringify(validPayload), origin, dependencies),
+    ).resolves.toBe('inactive');
+    expect(show).not.toHaveBeenCalled();
+    expect(broadcast).not.toHaveBeenCalled();
+  });
+
+  it('displays a push for the currently active wallet', async () => {
+    const activeWalletB: NotificationIdentity = {
+      owner: 'b'.repeat(64),
+      network: validPayload.network,
+    };
+    const { dependencies, show } = createDependencies(new Set(), activeWalletB);
+    const walletBPayload = { ...validPayload, owner: activeWalletB.owner };
+
+    await expect(
+      deliverPushNotification(JSON.stringify(walletBPayload), origin, dependencies),
+    ).resolves.toBe('delivered');
+    expect(show).toHaveBeenCalledOnce();
+  });
+
+  it('suppresses the same wallet on a different active network', async () => {
+    const activeIdentity: NotificationIdentity = {
+      owner: validPayload.owner,
+      network: 'stellar-public',
+    };
+    const { dependencies, show } = createDependencies(new Set(), activeIdentity);
+
+    await expect(
+      deliverPushNotification(JSON.stringify(validPayload), origin, dependencies),
+    ).resolves.toBe('inactive');
+    expect(show).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when the active identity is unknown', async () => {
+    const { dependencies, show } = createDependencies(new Set(), null);
+
+    await expect(
+      deliverPushNotification(JSON.stringify(validPayload), origin, dependencies),
+    ).resolves.toBe('inactive');
+    expect(show).not.toHaveBeenCalled();
   });
 
   it('derives a stable identity when id is omitted', () => {
@@ -111,6 +172,16 @@ describe('push notification payloads', () => {
     ['unexpected fields', JSON.stringify({ ...validPayload, data: { admin: true } })],
     ['invalid owner', JSON.stringify({ ...validPayload, owner: 'wallet-a' })],
     ['invalid network', JSON.stringify({ ...validPayload, network: 'unknown-network' })],
+    [
+      'unscoped payload',
+      JSON.stringify({
+        version: 1,
+        id: 'legacy:123',
+        title: 'Payment received',
+        body: 'A payment arrived.',
+        url: '/notifications',
+      }),
+    ],
     ['unsafe URL', JSON.stringify({ ...validPayload, url: 'https://evil.example/pay' })],
   ])('rejects %s', async (_case, raw) => {
     const { dependencies, show } = createDependencies();

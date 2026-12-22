@@ -29,6 +29,17 @@ export function isNotificationNetwork(value: unknown): value is NotificationNetw
   return NOTIFICATION_NETWORKS.some((network) => network === value);
 }
 
+export function isNotificationIdentity(value: unknown): value is NotificationIdentity {
+  return (
+    !!value &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    typeof (value as Record<string, unknown>).owner === 'string' &&
+    /^[a-f0-9]{64}$/.test((value as Record<string, unknown>).owner as string) &&
+    isNotificationNetwork((value as Record<string, unknown>).network)
+  );
+}
+
 const NETWORK_BY_CHAIN: Record<Chain, NotificationNetwork> = {
   horizen: 'horizen-testnet',
   stellar: STELLAR_NOTIFICATION_NETWORK,

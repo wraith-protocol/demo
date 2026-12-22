@@ -16,7 +16,12 @@
  * are logged and ignored, preventing crashes and security issues.
  */
 
-import { isNotificationNetwork, type NotificationNetwork } from '@/lib/notificationIdentity';
+import {
+  isNotificationIdentity,
+  isNotificationNetwork,
+  type NotificationIdentity,
+  type NotificationNetwork,
+} from '@/lib/notificationIdentity';
 
 // ─── Request ID Generation ─────────────────────────────────────────────────────
 
@@ -46,6 +51,7 @@ export function requestIdSequence(id: string): number {
  */
 export type WorkerRequest =
   | { type: 'SKIP_WAITING' }
+  | { type: 'SET_ACTIVE_NOTIFICATION_IDENTITY'; identity: NotificationIdentity | null }
   | {
       type: 'RECOVER_SCAN_CURSOR';
       requestId: string;
@@ -294,6 +300,38 @@ export function validateMainThreadMessage(value: unknown): ValidationResult<Main
           throw new Error('SKIP_WAITING message must not have extra fields');
         }
         return { valid: true, data: { type: 'SKIP_WAITING' } };
+
+      case 'SET_ACTIVE_NOTIFICATION_IDENTITY': {
+        const allowedFields = ['type', 'identity'];
+        const extraFields = Object.keys(msg).filter((key) => !allowedFields.includes(key));
+        if (extraFields.length > 0) {
+          throw new Error(
+            `SET_ACTIVE_NOTIFICATION_IDENTITY message has extra fields: ${extraFields.join(', ')}`,
+          );
+        }
+        if (msg.identity === null) {
+          return {
+            valid: true,
+            data: { type: 'SET_ACTIVE_NOTIFICATION_IDENTITY', identity: null },
+          };
+        }
+        if (!isNotificationIdentity(msg.identity)) {
+          throw new Error('identity must contain a valid owner and network');
+        }
+        if (Object.keys(msg.identity).some((key) => key !== 'owner' && key !== 'network')) {
+          throw new Error('identity must not contain extra fields');
+        }
+        return {
+          valid: true,
+          data: {
+            type: 'SET_ACTIVE_NOTIFICATION_IDENTITY',
+            identity: {
+              owner: msg.identity.owner,
+              network: msg.identity.network,
+            },
+          },
+        };
+      }
 
       case 'RECOVER_SCAN_CURSOR': {
         const allowedFields = ['type', 'requestId', 'publicKey', 'oldestAvailableLedger'];

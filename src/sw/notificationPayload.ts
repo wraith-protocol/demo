@@ -1,4 +1,8 @@
-import { isNotificationNetwork, type NotificationNetwork } from '../lib/notificationIdentity';
+import {
+  isNotificationNetwork,
+  type NotificationIdentity,
+  type NotificationNetwork,
+} from '../lib/notificationIdentity';
 
 export const MAX_PUSH_PAYLOAD_BYTES = 4 * 1024;
 
@@ -49,10 +53,11 @@ export interface NotificationDeliveryDependencies {
   claim(id: string): Promise<boolean>;
   release(id: string): Promise<void>;
   show(presentation: NotificationPresentation): Promise<void>;
+  getActiveIdentity(): Promise<NotificationIdentity | null>;
   broadcast?(payload: ValidatedPushPayload, timestamp: number): Promise<void>;
 }
 
-export type NotificationDeliveryResult = 'delivered' | 'duplicate' | 'rejected';
+export type NotificationDeliveryResult = 'delivered' | 'duplicate' | 'rejected' | 'inactive';
 
 function scopedNotificationId(payload: ValidatedPushPayload): string {
   return `${payload.network}:${payload.owner}:${payload.id}`;
@@ -191,6 +196,15 @@ export async function deliverPushNotification(
     payload = parsePushPayload(rawPayload, origin);
   } catch {
     return 'rejected';
+  }
+
+  const activeIdentity = await dependencies.getActiveIdentity();
+  if (
+    !activeIdentity ||
+    payload.owner !== activeIdentity.owner ||
+    payload.network !== activeIdentity.network
+  ) {
+    return 'inactive';
   }
 
   const scopedId = scopedNotificationId(payload);

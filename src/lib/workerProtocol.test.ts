@@ -107,6 +107,27 @@ describe('workerProtocol', () => {
       });
     });
 
+    describe('SET_ACTIVE_NOTIFICATION_IDENTITY', () => {
+      it('accepts a scoped owner and network identity', () => {
+        const message = {
+          type: 'SET_ACTIVE_NOTIFICATION_IDENTITY',
+          identity: { owner: 'a'.repeat(64), network: 'stellar-testnet' },
+        };
+        expect(validateMainThreadMessage(message)).toEqual({ valid: true, data: message });
+      });
+
+      it.each([
+        ['missing owner', { network: 'stellar-testnet' }],
+        ['invalid owner', { owner: 'wallet-a', network: 'stellar-testnet' }],
+        ['invalid network', { owner: 'a'.repeat(64), network: 'unknown' }],
+        ['extra identity fields', { owner: 'a'.repeat(64), network: 'stellar-testnet', data: {} }],
+      ])('rejects %s', (_case, identity) => {
+        expect(
+          validateMainThreadMessage({ type: 'SET_ACTIVE_NOTIFICATION_IDENTITY', identity }),
+        ).toMatchObject({ valid: false });
+      });
+    });
+
     describe('RECOVER_SCAN_CURSOR', () => {
       it('validates correct RECOVER_SCAN_CURSOR message', () => {
         const msg: MainThreadMessage = {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useChain } from '@/context/ChainContext';
 import { useStealthKeys } from '@/context/StealthKeysContext';
 import {
@@ -45,7 +45,11 @@ export function useActiveNotificationIdentity(): NotificationIdentity | null {
     };
   }, [metaAddress, network]);
 
-  return identity?.network === network && identity.metaAddress === metaAddress
-    ? { owner: identity.owner, network: identity.network }
-    : null;
+  return useMemo(
+    () =>
+      identity?.network === network && identity.metaAddress === metaAddress
+        ? { owner: identity.owner, network: identity.network }
+        : null,
+    [identity, metaAddress, network],
+  );
 }
