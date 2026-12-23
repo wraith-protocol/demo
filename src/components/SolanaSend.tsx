@@ -1,12 +1,6 @@
 import { useSolanaWalletSession } from '@/hooks/useChainWalletSession';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  Connection,
-  PublicKey,
-  Transaction,
-  TransactionInstruction,
-  LAMPORTS_PER_SOL,
-} from '@solana/web3.js';
+import { Connection, PublicKey, Transaction, TransactionInstruction } from '@solana/web3.js';
 import { useWallet } from '@solana/wallet-adapter-react';
 import bs58 from 'bs58';
 import { buildSendSol, bytesToHex } from '@wraith-protocol/sdk/chains/solana';
@@ -24,6 +18,7 @@ import {
   type TransactionIntent,
 } from '@/lib/txIntent';
 import { trackEvent } from '@/lib/telemetry';
+import { amountErrorParams, parseAmount, SOLANA_AMOUNT } from '@/lib/amount';
 import { usePendingChainSubmission } from '@/hooks/usePendingChainSubmission';
 import { useActivityStore } from '@/stores/activityStore';
 import {
@@ -104,6 +99,12 @@ export function SolanaSend() {
       setError(t('solana.validMetaAddressError'));
       return;
     }
+    const parsedAmount = parseAmount(amount, SOLANA_AMOUNT);
+    if (!parsedAmount.ok) {
+      setError(t(`amount.${parsedAmount.code}`, amountErrorParams(SOLANA_AMOUNT)));
+      return;
+    }
+    const lamports = parsedAmount.baseUnits;
 
     setError('');
     setIsPending(true);
@@ -120,7 +121,6 @@ export function SolanaSend() {
       });
       const operationId = await reserveSubmissionOperationId(draft);
 
-      const lamports = BigInt(Math.round(parseFloat(amount) * LAMPORTS_PER_SOL));
       const result = buildSendSol({
         recipientMetaAddress: recipient,
         amount: lamports,

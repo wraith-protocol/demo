@@ -6,9 +6,10 @@ This directory contains the end-to-end (E2E) integration test suite for the Wrai
 
 ```
 e2e/
-├── fixtures.ts     # Shared test fixtures (mocked Freighter, mocked Horizon, mocked Soroban RPC)
-├── stellar.spec.ts # Stellar E2E scenarios
-└── README.md       # This documentation
+├── fixtures.ts          # Shared test fixtures (mocked Freighter, Horizon, Soroban RPC, Clipboard)
+├── stellar.spec.ts      # Deterministic Stellar E2E scenarios (required, never skips)
+├── stellar.live.spec.ts # Optional live Stellar testnet checks (separate stellar-live project)
+└── README.md            # This documentation
 ```
 
 ## Running Tests
@@ -17,6 +18,18 @@ First, install the Playwright browser binaries:
 
 ```bash
 pnpm playwright install
+```
+
+### Run deterministic Stellar E2E tests (no credentials, never skips)
+
+```bash
+pnpm test:e2e:stellar
+```
+
+### Run optional live Stellar testnet checks (separate project)
+
+```bash
+pnpm test:e2e:stellar:live
 ```
 
 ### Run all tests (headless, all browsers)
@@ -93,6 +106,19 @@ await horizon.mock({
   ],
 });
 ```
+
+### 3. Mocking Clipboard (`clipboard` fixture)
+
+To avoid browser-specific clipboard permission differences (such as headless Firefox and WebKit lacking `navigator.clipboard.readText()`), `e2e/fixtures.ts` provides a deterministic `clipboard` fixture that stubs `navigator.clipboard` in-page before navigation:
+
+```typescript
+await clipboard.mock();
+await page.goto('/receive');
+await page.getByRole('button', { name: 'Copy' }).first().click();
+const copied = await clipboard.readText();
+```
+
+If `clipboard.readText()` or `clipboard.writeText()` is called without first installing `await clipboard.mock()`, the fixture fails with an explicit missing-fixture error instead of silently passing or skipping.
 
 ---
 

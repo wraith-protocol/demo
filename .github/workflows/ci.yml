@@ -5,6 +5,13 @@ on:
     branches: [main, develop]
   pull_request:
     branches: [main, develop]
+  workflow_dispatch:
+    inputs:
+      run_live_stellar_e2e:
+        description: 'Run optional live Stellar testnet E2E checks (separate from deterministic CI)'
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   build:
@@ -130,6 +137,108 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: pwa-test-report
+          path: playwright-report/
+          if-no-files-found: ignore
+
+  stellar-e2e-deterministic:
+    name: Stellar E2E (deterministic)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Enable corepack (installs pnpm from packageManager field)
+        run: |
+          corepack enable
+          corepack prepare pnpm@10.28.2 --activate
+          pnpm --version
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Chromium and Firefox
+        run: pnpm exec playwright install --with-deps chromium firefox
+
+      - name: Run deterministic Stellar E2E tests (no conditional skips, no credentials)
+        run: |
+          mkdir -p test-results/secret-scan
+          set -o pipefail
+          echo "::notice title=Deterministic Stellar E2E::Running required Stellar E2E flow with local deterministic fixtures (Freighter, Horizon, Soroban, Clipboard). Optional live testnet checks are reported separately under stellar-e2e-live."
+          pnpm exec playwright test e2e/stellar.spec.ts --project=chromium --project=firefox 2>&1 | tee test-results/secret-scan/stellar-e2e-deterministic.log
+        env:
+          CI: true
+
+      - name: Scan Stellar E2E artifacts for seeded secrets
+        id: secret_scan
+        if: always()
+        run: |
+          if pnpm secrets:gate; then
+            echo "clean=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "clean=false" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+
+      - name: Upload deterministic Stellar E2E report
+        if: always() && steps.secret_scan.outputs.clean == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: stellar-e2e-deterministic-report
+          path: playwright-report/
+          if-no-files-found: ignore
+
+  stellar-e2e-live:
+    name: Stellar E2E (optional live testnet)
+    if: github.event_name == 'workflow_dispatch' && inputs.run_live_stellar_e2e == true
+    continue-on-error: true
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Enable corepack (installs pnpm from packageManager field)
+        run: |
+          corepack enable
+          corepack prepare pnpm@10.28.2 --activate
+          pnpm --version
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Run optional live Stellar testnet checks
+        run: |
+          mkdir -p test-results/secret-scan
+          set -o pipefail
+          echo "::notice title=Optional Live Stellar E2E::Running opt-in live Stellar testnet connectivity checks (separate from deterministic required checks)."
+          pnpm test:e2e:stellar:live 2>&1 | tee test-results/secret-scan/stellar-e2e-live.log
+        env:
+          CI: true
+
+      - name: Scan live Stellar E2E artifacts for seeded secrets
+        id: secret_scan
+        if: always()
+        run: |
+          if pnpm secrets:gate; then
+            echo "clean=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "clean=false" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+
+      - name: Upload optional live Stellar E2E report
+        if: always() && steps.secret_scan.outputs.clean == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: stellar-e2e-live-report
           path: playwright-report/
           if-no-files-found: ignore
 
