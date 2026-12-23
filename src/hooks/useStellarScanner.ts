@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useWalletSession } from './useWalletSession';
 import type { TFunction } from 'i18next';
 import type {
   Announcement,
@@ -35,6 +36,7 @@ interface UseStellarScannerOptions {
   address: string | null;
   strategy: ScanStrategy;
   t: TFunction;
+  walletContext?: unknown;
 }
 
 export interface StellarScannerState {
@@ -53,15 +55,19 @@ export function useStellarScanner({
   address,
   strategy,
   t,
+  walletContext,
 }: UseStellarScannerOptions): StellarScannerState {
+  const session = useWalletSession([address, stellarKeys, walletContext]);
   const [matched, setMatched] = useState<MatchedAnnouncement[]>([]);
   const [isScanning, setIsScanning] = useState(false);
   const [hasScanned, setHasScanned] = useState(false);
   const [error, setError] = useState('');
   const [retentionGap, setRetentionGap] = useState<RetentionGap | null>(null);
   const workerRef = useRef<Worker | null>(null);
+  const scanGeneration = useRef(0);
 
   const terminateActiveWorker = useCallback(() => {
+    scanGeneration.current += 1;
     workerRef.current?.terminate();
     workerRef.current = null;
   }, []);
@@ -71,11 +77,22 @@ export function useStellarScanner({
     setIsScanning(false);
   }, [terminateActiveWorker]);
 
-  useEffect(() => cancel, [cancel]);
+  useEffect(() => {
+    cancel();
+    setMatched([]);
+    setHasScanned(false);
+    setError('');
+    setRetentionGap(null);
+    return cancel;
+  }, [session, cancel]);
 
   const scan = useCallback(
     async (recoveryStartLedger?: number) => {
       if (!stellarKeys) return;
+      terminateActiveWorker();
+      const generation = scanGeneration.current;
+      const operation = session.capture();
+      const isCurrent = () => operation.isCurrent() && generation === scanGeneration.current;
       setIsScanning(true);
       setError('');
 
@@ -95,6 +112,7 @@ export function useStellarScanner({
             STELLAR_NETWORK.rpcUrl,
             announcerContract,
           );
+          if (!isCurrent()) return;
           const results = mockScan(
             announcements,
             stellarKeys.viewingKey,
@@ -105,14 +123,14 @@ export function useStellarScanner({
           setHasScanned(true);
           trackEvent('scan_triggered');
         } catch (err) {
+          if (!isCurrent()) return;
           setError(err instanceof Error ? err.message : t('common.scanFailed'));
         } finally {
-          setIsScanning(false);
+          if (isCurrent()) setIsScanning(false);
         }
         return;
       }
 
-      terminateActiveWorker();
       const worker = new Worker(new URL('../workers/stellar-scanner.worker.ts', import.meta.url), {
         type: 'module',
       });
@@ -125,6 +143,7 @@ export function useStellarScanner({
       };
 
       worker.onmessage = (event: MessageEvent<unknown>) => {
+        if (!isCurrent() || workerRef.current !== worker) return;
         const message = event.data;
         if (!isStellarScannerMessage(message)) {
           setError(t('common.scanFailed'));
@@ -166,6 +185,7 @@ export function useStellarScanner({
       };
 
       worker.onerror = () => {
+        if (!isCurrent() || workerRef.current !== worker) return;
         setError(t('common.scanFailed'));
         finish();
       };
@@ -182,12 +202,14 @@ export function useStellarScanner({
       };
       worker.postMessage(request);
     },
-    [address, cancel, stellarKeys, strategy, t, terminateActiveWorker],
+    [session, address, cancel, stellarKeys, strategy, t, terminateActiveWorker],
   );
 
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
+    const operation = session.capture();
     const handleMessage = (event: MessageEvent<unknown>) => {
+      if (!operation.isCurrent()) return;
       const message = event.data;
       if (!isStellarBackgroundMessage(message) || message.publicKey !== address) return;
       if (message.type === 'STELLAR_SCAN_RETENTION_GAP') {
@@ -201,7 +223,7 @@ export function useStellarScanner({
     };
     navigator.serviceWorker.addEventListener('message', handleMessage);
     return () => navigator.serviceWorker.removeEventListener('message', handleMessage);
-  }, [address]);
+  }, [session, address]);
 
   const recoverRetentionGap = useCallback(() => {
     if (!retentionGap) return;

@@ -1,3 +1,4 @@
+import { useEvmWalletSession } from '@/hooks/useChainWalletSession';
 import { useEffect, useMemo, useState } from 'react';
 import {
   useAccount,
@@ -56,6 +57,7 @@ interface ReviewedEvmTransfer {
 
 export function HorizenSend() {
   const { t } = useTranslation();
+  const session = useEvmWalletSession();
   const { isConnected, address, chainId } = useAccount();
   const { data: balanceData } = useBalance({ address });
   const publicClient = usePublicClient({ chainId: horizenTestnet.id });
@@ -89,7 +91,7 @@ export function HorizenSend() {
     () => (publicClient ? createEvmSubmissionAdapter(publicClient) : null),
     [publicClient],
   );
-  const pending = usePendingChainSubmission(scope, adapter);
+  const pending = usePendingChainSubmission(scope, adapter, session);
   const isPending = isSubmitting || pending.blocked;
 
   useTransactionActivity(isSubmitting || isConfirming);
@@ -113,7 +115,16 @@ export function HorizenSend() {
   const cleanedName = recipient.replace(/\.wraith$/i, '').toLowerCase();
   const isWraithName = !isMetaAddress && cleanedName.length >= 3 && /^[a-z0-9]+$/.test(cleanedName);
 
+  useEffect(() => {
+    setPendingIntent(null);
+    setStealthResult(null);
+    setIsSubmitting(false);
+    setTxHash(undefined);
+    setError('');
+  }, [session]);
+
   const handleSend = async () => {
+    const operation = session.capture();
     if (isSubmitting || pending.blocked) return;
     const blocked = transactionBlockReason();
     if (blocked) {
@@ -139,6 +150,7 @@ export function HorizenSend() {
     let metaAddress = recipient;
 
     try {
+      operation.assertCurrent();
       if (isWraithName) {
         const resolveCall = buildResolveName({ name: cleanedName, chain: 'horizen' });
         const response = await fetch(horizenTestnet.rpcUrls.default.http[0], {
@@ -201,6 +213,7 @@ export function HorizenSend() {
         stealthAddress: result.stealthAddress,
       });
 
+      operation.assertCurrent();
       const stealth = {
         stealthAddress: result.stealthAddress,
         ephemeralPubKey: result.ephemeralPubKey,
@@ -209,14 +222,17 @@ export function HorizenSend() {
       setPendingIntent({ intent, request, draft, operationId, metaAddress, stealth });
       setError('');
     } catch (err) {
+      if (!operation.isCurrent()) return;
       setError(err instanceof Error ? err.message : t('common.transactionFailed'));
     } finally {
       finishTransaction();
+      if (!operation.isCurrent()) return;
       setIsSubmitting(false);
     }
   };
 
   const handleConfirm = async () => {
+    const operation = session.capture();
     if (!pendingIntent || isSubmitting || pending.blocked) return;
     if (!address || !scope || pendingIntent.intent.account !== address.toLowerCase()) {
       setPendingIntent(null);
@@ -240,20 +256,21 @@ export function HorizenSend() {
     const { intent, request, draft, operationId, metaAddress, stealth } = pendingIntent;
 
     try {
+      operation.assertCurrent();
       const result = await submitChainTransactionOnce({
         operationId,
         scope,
         adapter,
+        assertContext: operation.assertCurrent,
         prepare: async ({ pinnedNonce }) => {
+          operation.assertCurrent();
           if (pinnedNonce !== undefined && pinnedNonce !== request.nonce) {
             throw new Error(
               `The previous attempt was dropped. Review the transfer again so it reuses nonce ${pinnedNonce}.`,
             );
           }
-          const signed = await signVerifiedEvmTransaction(
-            walletClient as EvmSigner | undefined,
-            intent,
-            request,
+          const signed = await operation.run(() =>
+            signVerifiedEvmTransaction(walletClient as EvmSigner | undefined, intent, request),
           );
           trackEvent('send_submitted');
           return {
@@ -271,6 +288,7 @@ export function HorizenSend() {
         },
       });
 
+      operation.assertCurrent();
       setPendingIntent(null);
       const { metadata } = result.record;
       if (typeof metadata?.stealthAddress === 'string') {
@@ -299,11 +317,13 @@ export function HorizenSend() {
       });
       await releaseSubmissionDraft(draft, operationId);
     } catch (err) {
+      if (!operation.isCurrent()) return;
       setPendingIntent(null);
       if (!isAmbiguousSubmissionError(err)) setStealthResult(null);
       setError(err instanceof Error ? err.message : t('common.transactionFailed'));
     } finally {
       finishTransaction();
+      if (!operation.isCurrent()) return;
       setIsSubmitting(false);
       pending.refresh();
     }

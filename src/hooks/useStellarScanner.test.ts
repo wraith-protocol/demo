@@ -67,6 +67,54 @@ describe('useStellarScanner', () => {
     cleanup();
   });
 
+  it('clears matches and ignores late worker messages after a wallet transition', async () => {
+    const { result, rerender } = renderHook(
+      ({ address }) => useStellarScanner({ stellarKeys: keys, address, strategy: 'fast', t }),
+      { initialProps: { address: 'GWALLET' } },
+    );
+    await act(async () => result.current.scan());
+    const oldWorker = FakeWorker.instances[0];
+    rerender({ address: 'GOTHER' });
+    expect(oldWorker.terminate).toHaveBeenCalled();
+    await act(async () => result.current.scan());
+    act(() =>
+      oldWorker.emit({
+        type: 'SUCCESS',
+        results: [match],
+        nextLedger: 101,
+        committedLedger: 100,
+        pages: 1,
+        truncated: false,
+      }),
+    );
+    expect(result.current.matched).toEqual([]);
+    expect(result.current.hasScanned).toBe(false);
+    expect(result.current.isScanning).toBe(true);
+    expect(localStorage.getItem('wraith-stellar-scan-cursor:GWALLET')).toBeNull();
+    expect(localStorage.getItem('wraith-stellar-scan-cursor:GOTHER')).toBeNull();
+  });
+
+  it('ignores queued messages after cancellation even before another scan starts', async () => {
+    const { result } = renderHook(() =>
+      useStellarScanner({ stellarKeys: keys, address: 'GWALLET', strategy: 'fast', t }),
+    );
+    await act(async () => result.current.scan());
+    act(() => result.current.cancel());
+    act(() =>
+      FakeWorker.instances[0].emit({
+        type: 'SUCCESS',
+        results: [match],
+        nextLedger: 101,
+        committedLedger: 100,
+        pages: 1,
+        truncated: false,
+      }),
+    );
+    expect(result.current.matched).toEqual([]);
+    expect(result.current.hasScanned).toBe(false);
+    expect(localStorage.getItem('wraith-stellar-scan-cursor:GWALLET')).toBeNull();
+  });
+
   it('runs an initial scan and accepts a typed SUCCESS message', async () => {
     const { result } = renderHook(() =>
       useStellarScanner({ stellarKeys: keys, address: 'GWALLET', strategy: 'fast', t }),

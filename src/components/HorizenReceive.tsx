@@ -1,6 +1,6 @@
+import { useEvmWalletSession } from '@/hooks/useChainWalletSession';
 import { useTransactionActivity } from '@/hooks/useTransactionActivity';
-import { useTransactionState } from '@/hooks/useTransactionState';
-import { transactionBlockReason } from '@/lib/transactionActivity';
+import { transactionBlockReason, beginTransactionActivity } from '@/lib/transactionActivity';
 import { useState, useEffect } from 'react';
 import {
   useAccount,
@@ -43,10 +43,11 @@ function StealthRow({
   onWithdrawn: (hash: string) => void;
 }) {
   const { t } = useTranslation();
+  const session = useEvmWalletSession([match]);
   const [balance, setBalance] = useState<string | null>(null);
   const [loadingBal, setLoadingBal] = useState(true);
   const [dest, setDest] = useState('');
-  const [withdrawing, setWithdrawing] = useTransactionState<boolean>(false, Boolean);
+  const [withdrawing, setWithdrawing] = useState(false);
   const [withdrawHash, setWithdrawHash] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [showKey, setShowKey] = useState(false);
@@ -54,10 +55,14 @@ function StealthRow({
   const { upsert } = useActivity();
 
   useEffect(() => {
+    const operation = session.capture();
+    setBalance(null);
+    setLoadingBal(true);
     (async () => {
       try {
         const client = createPublicClient({ chain: horizenTestnet, transport: http() });
         const bal = await client.getBalance({ address: match.stealthAddress as `0x${string}` });
+        operation.assertCurrent();
         const balStr = (Number(bal) / 1e18).toFixed(6);
         setBalance(balStr);
         upsert({
@@ -67,14 +72,17 @@ function StealthRow({
           scannedAt: Date.now(),
         });
       } catch {
+        if (!operation.isCurrent()) return;
         setBalance('0');
       } finally {
+        if (!operation.isCurrent()) return;
         setLoadingBal(false);
       }
     })();
-  }, [match.stealthAddress, upsert]);
+  }, [session, match.stealthAddress, upsert]);
 
   const handleWithdraw = async () => {
+    const operation = session.capture();
     const blocked = transactionBlockReason();
     if (blocked) {
       setError(blocked);
@@ -83,6 +91,7 @@ function StealthRow({
     if (!dest) return;
     setError('');
     setWithdrawing(true);
+    const finishTransaction = beginTransactionActivity('submitting');
     try {
       const account = privateKeyToAccount(match.stealthPrivateKey as `0x${string}`);
       const publicClient = createPublicClient({ chain: horizenTestnet, transport: http() });
@@ -105,18 +114,23 @@ function StealthRow({
       const sendAmount = bal - gasCost;
       if (sendAmount <= 0n) throw new Error('Balance too low to cover gas');
 
+      operation.assertCurrent();
       const hash = await walletClient.sendTransaction({
         to: dest as `0x${string}`,
         value: sendAmount,
         gas: gasEstimate,
       });
 
+      operation.assertCurrent();
       setWithdrawHash(hash);
       trackEvent('withdraw');
       onWithdrawn(hash);
     } catch (err) {
+      if (!operation.isCurrent()) return;
       setError(err instanceof Error ? err.message : t('common.transactionFailed'));
     } finally {
+      finishTransaction();
+      if (!operation.isCurrent()) return;
       setWithdrawing(false);
     }
   };
@@ -237,6 +251,8 @@ export function HorizenReceive() {
   const { signMessageAsync } = useSignMessage();
   const { evmKeys, evmMetaAddress, setEvmKeys, setEvmMetaAddress } = useStealthKeys();
 
+  const session = useEvmWalletSession([evmKeys]);
+
   const [isDerivingKeys, setIsDerivingKeys] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
   const [matched, setMatched] = useState<MatchedAnnouncement[]>([]);
@@ -274,18 +290,32 @@ export function HorizenReceive() {
 
   const registered = isAlreadyRegistered || isRegSuccess;
 
+  useEffect(() => {
+    setMatched([]);
+    setHasScanned(false);
+    setIsScanning(false);
+    setIsDerivingKeys(false);
+    setError('');
+  }, [session]);
+
   const deriveKeys = async () => {
+    const operation = session.capture();
     setIsDerivingKeys(true);
     setError('');
     try {
-      const signature = await signMessageAsync({ message: STEALTH_SIGNING_MESSAGE });
+      const signature = await operation.run(() =>
+        signMessageAsync({ message: STEALTH_SIGNING_MESSAGE }),
+      );
+      operation.assertCurrent();
       const derived = deriveStealthKeys(signature as HexString);
       setEvmKeys(derived);
       const meta = encodeStealthMetaAddress(derived.spendingPubKey, derived.viewingPubKey);
       setEvmMetaAddress(meta);
     } catch (err) {
+      if (!operation.isCurrent()) return;
       setError(err instanceof Error ? err.message : t('common.keyDerivationFailed'));
     } finally {
+      if (!operation.isCurrent()) return;
       setIsDerivingKeys(false);
     }
   };
@@ -307,11 +337,13 @@ export function HorizenReceive() {
   };
 
   const scanPayments = async () => {
+    const operation = session.capture();
     if (!evmKeys) return;
     setIsScanning(true);
     setError('');
     try {
-      const announcements = await fetchAnnouncements('horizen');
+      const announcements = await operation.run(() => fetchAnnouncements('horizen'));
+      operation.assertCurrent();
       const results = scanAnnouncements(
         announcements,
         evmKeys.viewingKey,
@@ -322,8 +354,10 @@ export function HorizenReceive() {
       setHasScanned(true);
       trackEvent('scan_triggered');
     } catch (err) {
+      if (!operation.isCurrent()) return;
       setError(err instanceof Error ? err.message : t('common.scanFailed'));
     } finally {
+      if (!operation.isCurrent()) return;
       setIsScanning(false);
     }
   };

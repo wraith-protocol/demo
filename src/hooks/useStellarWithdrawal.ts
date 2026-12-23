@@ -1,5 +1,5 @@
-import { useTransactionState } from '@/hooks/useTransactionState';
-import { transactionBlockReason } from '@/lib/transactionActivity';
+import { useWalletSession } from './useWalletSession';
+import { transactionBlockReason, beginTransactionActivity } from '@/lib/transactionActivity';
 import { useCallback, useEffect, useState } from 'react';
 import { Account, Asset, Operation, TransactionBuilder } from '@stellar/stellar-sdk';
 import {
@@ -96,6 +96,7 @@ export function useStellarWithdrawal({
   onWithdrawn,
 }: UseStellarWithdrawalOptions): StellarWithdrawalState {
   const { address, signTransaction, isNetworkMismatch } = useStellarWallet();
+  const session = useWalletSession([address, signTransaction, isNetworkMismatch, match]);
   const addActivity = useActivityStore((state) => state.addEntry);
   const updateActivity = useActivityStore((state) => state.updateStatus);
 
@@ -103,7 +104,7 @@ export function useStellarWithdrawal({
   const [balanceState, setBalanceState] = useState<'loading' | 'loaded' | 'error'>('loading');
   const [withdrawAssetKey, setWithdrawAssetKey] = useState<StellarAssetKey>('XLM');
   const [dest, setDest] = useState('');
-  const [withdrawing, setWithdrawing] = useTransactionState<boolean>(false, Boolean);
+  const [withdrawing, setWithdrawing] = useState(false);
   const [withdrawHash, setWithdrawHash] = useState<string | null>(null);
   const [feeBumpHash, setFeeBumpHash] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -113,32 +114,47 @@ export function useStellarWithdrawal({
   const [showNetworkModal, setShowNetworkModal] = useState(false);
 
   useEffect(() => {
+    const operation = session.capture();
     let active = true;
+    setBalances({});
+    setBalanceState('loading');
+    setWithdrawHash(null);
+    setFeeBumpHash(null);
+    setWithdrawing(false);
+    setShowSponsorPrompt(false);
+    setShowKey(false);
     (async () => {
       try {
         const response = await fetchWithRetry(
           `${STELLAR_NETWORK.horizonUrl}/accounts/${match.stealthAddress}`,
           {},
-          { onRetry: (attempt) => setRetryStatus(`Retrying (${attempt}/3)…`) },
+          {
+            onRetry: (attempt) => {
+              if (active && operation.isCurrent()) setRetryStatus(`Retrying (${attempt}/3)…`);
+            },
+          },
         );
+        if (!operation.isCurrent()) return;
         setRetryStatus('');
         if (!response.ok) {
-          if (active) setBalances({ XLM: '0' });
+          if (active && operation.isCurrent()) setBalances({ XLM: '0' });
           return;
         }
         const parsed = parseHorizonAccount(await response.json());
-        if (active) setBalances(parsed ? parseAssetBalances(parsed.balances ?? []) : { XLM: '0' });
+        if (active && operation.isCurrent())
+          setBalances(parsed ? parseAssetBalances(parsed.balances ?? []) : { XLM: '0' });
       } catch {
+        if (!operation.isCurrent()) return;
         setRetryStatus('');
-        if (active) setBalances({ XLM: '0' });
+        if (active && operation.isCurrent()) setBalances({ XLM: '0' });
       } finally {
-        if (active) setBalanceState('loaded');
+        if (active && operation.isCurrent()) setBalanceState('loaded');
       }
     })();
     return () => {
       active = false;
     };
-  }, [match.stealthAddress]);
+  }, [session, match.stealthAddress, setWithdrawing]);
 
   useEffect(() => {
     const balance = balances.XLM;
@@ -152,6 +168,7 @@ export function useStellarWithdrawal({
   }, [isNetworkMismatch]);
 
   const withdraw = useCallback(async () => {
+    const operation = session.capture();
     const blocked = transactionBlockReason();
     if (blocked) {
       setError(blocked);
@@ -163,7 +180,10 @@ export function useStellarWithdrawal({
     setError('');
     setRetryStatus('');
     setWithdrawing(true);
-    const onRetry = (attempt: number) => setRetryStatus(`Retrying (${attempt}/3)…`);
+    const finishTransaction = beginTransactionActivity('submitting');
+    const onRetry = (attempt: number) => {
+      if (operation.isCurrent()) setRetryStatus(`Retrying (${attempt}/3)…`);
+    };
 
     try {
       const response = await fetchWithRetry(
@@ -171,9 +191,11 @@ export function useStellarWithdrawal({
         {},
         { onRetry },
       );
+      operation.assertCurrent();
       setRetryStatus('');
       if (!response.ok) throw new Error('Account not found');
       const account = parseHorizonAccount(await response.json());
+      operation.assertCurrent();
       if (!account) throw new Error('Invalid account response');
 
       const sourceAccount = new Account(match.stealthAddress, account.sequence);
@@ -214,6 +236,7 @@ export function useStellarWithdrawal({
         .build();
 
       const txHash = tx.hash();
+      operation.assertCurrent();
       const signature = signStellarTransaction(
         txHash,
         match.stealthPrivateScalar,
@@ -234,6 +257,7 @@ export function useStellarWithdrawal({
         timestamp: Date.now(),
       });
 
+      operation.assertCurrent();
       const submit = await fetch(`${STELLAR_NETWORK.horizonUrl}/transactions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -246,20 +270,25 @@ export function useStellarWithdrawal({
         isRecord(submitPayload) && typeof submitPayload.hash === 'string'
           ? submitPayload.hash
           : txHashHex;
+      operation.assertCurrent();
       setWithdrawHash(hash);
       updateActivity(txHashHex, 'confirmed');
       trackEvent('withdraw');
       onWithdrawn();
     } catch (err) {
+      if (!operation.isCurrent()) return;
       setError(
         err instanceof RetryExhaustedError || err instanceof Error
           ? err.message
           : 'Withdraw failed',
       );
     } finally {
+      finishTransaction();
+      if (!operation.isCurrent()) return;
       setWithdrawing(false);
     }
   }, [
+    session,
     address,
     balances,
     dest,
@@ -272,6 +301,7 @@ export function useStellarWithdrawal({
   ]);
 
   const sponsoredWithdraw = useCallback(async () => {
+    const operation = session.capture();
     const blocked = transactionBlockReason();
     if (blocked) {
       setError(blocked);
@@ -283,8 +313,11 @@ export function useStellarWithdrawal({
     setError('');
     setRetryStatus('');
     setWithdrawing(true);
+    const finishTransaction = beginTransactionActivity('submitting');
     setShowSponsorPrompt(false);
-    const onRetry = (attempt: number) => setRetryStatus(`Retrying (${attempt}/3)…`);
+    const onRetry = (attempt: number) => {
+      if (operation.isCurrent()) setRetryStatus(`Retrying (${attempt}/3)…`);
+    };
 
     try {
       const response = await fetchWithRetry(
@@ -292,9 +325,11 @@ export function useStellarWithdrawal({
         {},
         { onRetry },
       );
+      operation.assertCurrent();
       setRetryStatus('');
       if (!response.ok) throw new Error('Stealth account not found');
       const account = parseHorizonAccount(await response.json());
+      operation.assertCurrent();
       if (!account) throw new Error('Invalid account response');
 
       const innerTx = new TransactionBuilder(new Account(match.stealthAddress, account.sequence), {
@@ -305,6 +340,7 @@ export function useStellarWithdrawal({
         .setTimeout(30)
         .build();
 
+      operation.assertCurrent();
       const signature = signStellarTransaction(
         innerTx.hash(),
         match.stealthPrivateScalar,
@@ -318,7 +354,7 @@ export function useStellarWithdrawal({
         innerTx,
         STELLAR_NETWORK.networkPassphrase,
       );
-      const signedXdr = await signTransaction(feeBumpTx.toXDR());
+      const signedXdr = await operation.run(() => signTransaction(feeBumpTx.toXDR()));
       const txHashHex = Buffer.from(feeBumpTx.hash()).toString('hex');
 
       addActivity({
@@ -332,6 +368,7 @@ export function useStellarWithdrawal({
         timestamp: Date.now(),
       });
 
+      operation.assertCurrent();
       const submit = await fetch(`${STELLAR_NETWORK.horizonUrl}/transactions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -344,18 +381,23 @@ export function useStellarWithdrawal({
         isRecord(submitPayload) && typeof submitPayload.hash === 'string'
           ? submitPayload.hash
           : txHashHex;
+      operation.assertCurrent();
       setFeeBumpHash(hash);
       setWithdrawHash(hash);
       updateActivity(txHashHex, 'confirmed');
       trackEvent('withdraw');
       onWithdrawn();
     } catch (err) {
+      if (!operation.isCurrent()) return;
       setRetryStatus('');
       setError(err instanceof Error ? err.message : 'Sponsored withdraw failed');
     } finally {
+      finishTransaction();
+      if (!operation.isCurrent()) return;
       setWithdrawing(false);
     }
   }, [
+    session,
     address,
     dest,
     match,

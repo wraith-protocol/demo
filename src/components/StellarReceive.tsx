@@ -1,4 +1,5 @@
-import { useTransactionState } from '@/hooks/useTransactionState';
+import { beginTransactionActivity } from '@/lib/transactionActivity';
+import { useStellarWalletSession } from '@/hooks/useChainWalletSession';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
@@ -125,6 +126,7 @@ export function StellarReceive() {
     useStellarWallet();
   const { stellarKeys, stellarMetaAddress, setStellarKeys, setStellarMetaAddress } =
     useStealthKeys();
+  const session = useStellarWalletSession([stellarKeys]);
   const { strategy: scanStrategy } = useScanStrategy();
   const addActivity = useActivityStore((state) => state.addEntry);
   const updateActivity = useActivityStore((state) => state.updateStatus);
@@ -135,14 +137,20 @@ export function StellarReceive() {
   const [error, setError] = useState('');
   const [retryStatus, setRetryStatus] = useState('');
 
-  const scanner = useStellarScanner({ stellarKeys, address, strategy: scanStrategy, t });
+  const scanner = useStellarScanner({
+    stellarKeys,
+    address,
+    strategy: scanStrategy,
+    t,
+    walletContext: session,
+  });
   const matched = scanner.matched;
   const isScanning = scanner.isScanning;
   const hasScanned = scanner.hasScanned;
   const retentionGap = scanner.retentionGap;
 
   const [showNetworkModal, setShowNetworkModal] = useState(false);
-  const [isRegistering, setIsRegistering] = useTransactionState<boolean>(false, Boolean);
+  const [isRegistering, setIsRegistering] = useState(false);
   const [isRegSuccess, setIsRegSuccess] = useState(false);
   const [regHash, setRegHash] = useState<string | null>(null);
   const [isAlreadyRegistered, setIsAlreadyRegistered] = useState(false);
@@ -153,6 +161,19 @@ export function StellarReceive() {
 
   const [selectedAddresses, setSelectedAddresses] = useState<Set<string>>(new Set());
   const [isBatchModalOpen, setIsBatchModalOpen] = useState(false);
+
+  useEffect(() => {
+    setKnownBalances({});
+    setSelectedAddresses(new Set());
+    setIsBatchModalOpen(false);
+    setIsAlreadyRegistered(false);
+    setIsRegSuccess(false);
+    setRegHash(null);
+    setIsRegistering(false);
+    setIsDerivingKeys(false);
+    setError('');
+    setRetryStatus('');
+  }, [session, setIsRegistering]);
 
   const toggleSelectAddress = useCallback((addr: string) => {
     setSelectedAddresses((prev) => {
@@ -262,6 +283,7 @@ export function StellarReceive() {
 
   // Check if already registered on-chain
   useEffect(() => {
+    const operation = session.capture();
     if (!address) return;
 
     (async () => {
@@ -270,8 +292,11 @@ export function StellarReceive() {
         const soroban = getSorobanServer(rpcMod);
         const networkPassphrase = STELLAR_NETWORK.networkPassphrase;
 
-        const onRetry = (attempt: number) => setRetryStatus(`Retrying (${attempt}/3)…`);
+        const onRetry = (attempt: number) => {
+          if (operation.isCurrent()) setRetryStatus(`Retrying (${attempt}/3)…`);
+        };
         const accountResponse = await withRetry(() => soroban.getAccount(address), { onRetry });
+        if (!operation.isCurrent()) return;
         setRetryStatus('');
         const sourceAccount = new Account(
           accountResponse.accountId(),
@@ -294,24 +319,28 @@ export function StellarReceive() {
           error?: unknown;
           result?: unknown;
         };
+        if (!operation.isCurrent()) return;
         setRetryStatus('');
         if (!('error' in simulated) && 'result' in simulated) {
           setIsAlreadyRegistered(true);
         }
       } catch {
+        if (!operation.isCurrent()) return;
         setRetryStatus('');
         // Not registered or contract not available
       }
     })();
-  }, [address]);
+  }, [session, address]);
 
   const registered = isAlreadyRegistered || isRegSuccess;
 
   const deriveKeysFromWallet = useCallback(async () => {
+    const operation = session.capture();
     setIsDerivingKeys(true);
     setError('');
     try {
-      const signature = await signMessage(STEALTH_SIGNING_MESSAGE);
+      const signature = await operation.run(() => signMessage(STEALTH_SIGNING_MESSAGE));
+      operation.assertCurrent();
       const derived = deriveStealthKeys(signature);
       setStellarKeys(derived);
       const meta = encodeStealthMetaAddress(derived.spendingPubKey, derived.viewingPubKey);
@@ -322,15 +351,19 @@ export function StellarReceive() {
         try {
           await notifications.registerViewingKey(address, derived);
         } catch (err) {
+          if (!operation.isCurrent()) return;
           console.error('Failed to register viewing key for notifications:', err);
         }
       }
     } catch (err) {
+      if (!operation.isCurrent()) return;
       setError(err instanceof Error ? err.message : t('common.keyDerivationFailed'));
     } finally {
+      if (!operation.isCurrent()) return;
       setIsDerivingKeys(false);
     }
   }, [
+    session,
     signMessage,
     setStellarKeys,
     setStellarMetaAddress,
@@ -416,6 +449,7 @@ export function StellarReceive() {
   }, [stellarKeys, vault, vaultBusy, vaultMessage, vaultPassphrase, vaultSupported]);
 
   const registerOnChain = useCallback(async () => {
+    const operation = session.capture();
     if (!stellarKeys || !address) return;
 
     if (isNetworkMismatch) {
@@ -424,9 +458,12 @@ export function StellarReceive() {
     }
 
     setIsRegistering(true);
+    const finishTransaction = beginTransactionActivity('submitting');
     setError('');
     setRetryStatus('');
-    const onRetryReg = (attempt: number) => setRetryStatus(`Retrying (${attempt}/3)…`);
+    const onRetryReg = (attempt: number) => {
+      if (operation.isCurrent()) setRetryStatus(`Retrying (${attempt}/3)…`);
+    };
     try {
       const { rpc: rpcMod } = await import('@stellar/stellar-sdk');
       const soroban = getSorobanServer(rpcMod);
@@ -435,6 +472,7 @@ export function StellarReceive() {
       const accountResponse = (await withRetry(() => soroban.getAccount(address), {
         onRetry: onRetryReg,
       })) as { accountId(): string; sequenceNumber(): string };
+      operation.assertCurrent();
       setRetryStatus('');
       const sourceAccount = new Account(
         accountResponse.accountId(),
@@ -461,6 +499,7 @@ export function StellarReceive() {
       const simulated = (await withRetry(() => soroban.simulateTransaction(tx), {
         onRetry: onRetryReg,
       })) as { error?: string };
+      operation.assertCurrent();
       setRetryStatus('');
       if ('error' in simulated) {
         throw new Error(simulated.error || 'Simulation failed');
@@ -470,7 +509,8 @@ export function StellarReceive() {
         .assembleTransaction(tx, simulated as Parameters<typeof rpcMod.assembleTransaction>[1])
         .build();
 
-      const signedXdr = await signTransaction(assembled.toXDR());
+      const signedXdr = await operation.run(() => signTransaction(assembled.toXDR()));
+      operation.assertCurrent();
       const response = await soroban.sendTransaction(
         TransactionBuilder.fromXDR(signedXdr, networkPassphrase),
       );
@@ -488,12 +528,14 @@ export function StellarReceive() {
         timestamp: Date.now(),
       });
 
+      operation.assertCurrent();
       setRegHash(txHashHex);
 
       let attempts = 0;
       while (attempts < 30) {
         try {
           const result = await soroban.getTransaction(response.hash);
+          operation.assertCurrent();
           if (result.status === 'NOT_FOUND') {
             attempts++;
             await new Promise((r) => setTimeout(r, 1000));
@@ -507,6 +549,7 @@ export function StellarReceive() {
           }
           break;
         } catch (pollErr: unknown) {
+          if (!operation.isCurrent()) return;
           if (pollErr instanceof Error && pollErr.message?.includes('Bad union switch')) {
             setIsRegSuccess(true);
             updateActivity(txHashHex, 'confirmed');
@@ -516,6 +559,7 @@ export function StellarReceive() {
         }
       }
     } catch (err) {
+      if (!operation.isCurrent()) return;
       setRetryStatus('');
       setError(
         err instanceof RetryExhaustedError
@@ -525,9 +569,11 @@ export function StellarReceive() {
             : 'Registration failed',
       );
     } finally {
+      finishTransaction();
+      if (!operation.isCurrent()) return;
       setIsRegistering(false);
     }
-  }, [stellarKeys, address, signTransaction]);
+  }, [session, stellarKeys, address, signTransaction]);
 
   const scanPayments = scanner.scan;
   const recoverRetentionGap = scanner.recoverRetentionGap;
