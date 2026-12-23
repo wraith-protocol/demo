@@ -205,6 +205,21 @@ describe('Stellar deployment manifest', () => {
     expect(result.output).toContain('testnet.announcer');
   });
 
+  it('rejects an inline independently authored Stellar ID when canonical has no record', () => {
+    const demo = [
+      'export const STELLAR_DEPLOYMENT_MANIFEST = {',
+      `  testnet: { announcer: '${ANNOUNCER_TESTNET}' },`,
+      '  futurenet: {},',
+      '  public: {},',
+      '};',
+      '',
+    ].join('\n');
+    const result = runManifestCheck(pinned, demo);
+    expect(result.ok).toBe(false);
+    expect(result.output).toMatch(/independently authored|no canonical Stellar record/);
+    expect(result.output).toContain('testnet.announcer');
+  });
+
   it('fails when a canonical Stellar ID changes for each supported contract', () => {
     const originalId = contractIdForSeed(7);
     const changedId = contractIdForSeed(9);

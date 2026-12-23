@@ -89,11 +89,13 @@ function parseDemoManifest(source) {
   const networks = ['testnet', 'futurenet', 'public'];
   const out = {};
   for (const network of networks) {
-    const block = source.match(new RegExp(`${network}:\\s*\\{([\\s\\S]*?)\\n  \\},`));
+    // Match both inline (`testnet: { announcer: '...' }`) and multiline blocks,
+    // so a formatted one-line entry cannot bypass the fail-closed check.
+    const block = source.match(new RegExp(`\\b${network}\\s*:\\s*\\{([^}]*)\\}`));
     out[network] = {};
     if (!block) continue;
     for (const contract of ['announcer', 'registry', 'names']) {
-      const m = block[1].match(new RegExp(`${contract}:\\s*'([^']+)'`));
+      const m = block[1].match(new RegExp(`${contract}\\s*:\\s*['\"]([^'\"]+)['\"]`));
       if (m) out[network][contract] = m[1];
     }
   }
