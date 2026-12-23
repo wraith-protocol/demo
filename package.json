@@ -139,9 +139,10 @@
   },
   "pnpm": {
     "overrides": {
-      "axios": "1.20.0",
+      "axios": "1.21.0",
       "browserslist": "4.29.3",
       "cross-spawn": "7.1.1",
+      "es-toolkit": "1.53.1",
       "form-data": "4.0.6",
       "follow-redirects": "1.16.2",
       "hono": "4.13.13",

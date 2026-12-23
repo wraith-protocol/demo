@@ -74,7 +74,8 @@ behaviour is preserved:
 
 | Override (package selector)                   | Forced to     | Reported advisory                                                                                        |
 | --------------------------------------------- | ------------- | -------------------------------------------------------------------------------------------------------- |
-| `axios`                                       | `1.20.0`      | Multiple GHSA advisories on the 1.x line.                                                                |
+| `axios`                                       | `1.21.0`      | Multiple GHSA advisories on the 1.x line, including GHSA-6746-99mh-37fc.                                 |
+| `es-toolkit`                                  | `1.53.1`      | GHSA-mc5p-3gj7-h877 (`compat.template` code injection).                                                  |
 | `form-data`                                   | `4.0.6`       | GHSA-hmw2-7cc7-3qxx.                                                                                     |
 | `follow-redirects`                            | `1.16.2`      | GHSA-q3jh-wrc6-jgq8, GHSA-8r9p-f939-6h3c, GHSA-mrwp-f3q8-3g9p.                                           |
 | `hono`                                        | `4.13.13`     | Multiple GHSA advisories on the 4.x line.                                                                |
