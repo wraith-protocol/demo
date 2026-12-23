@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Networks, StrKey } from '@stellar/stellar-sdk';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import pinned from './canonical-manifest.pinned.json';
 import { STELLAR_DEPLOYMENT_MANIFEST } from './deployment-manifest';
 import {
@@ -14,6 +19,24 @@ import {
 const ANNOUNCER_TESTNET = 'CCJLJ2QRBJAAKIG6ELNQVXLLWMKKWVN5O2FKWUETHZGMPAD4MHK7WVWL';
 const REGISTRY_TESTNET = 'CC2LAUCXYOPJ4DV4CYXNXYAXRDVOTMAWFF76W4WFD5OVQBD6TN4PYYJ5';
 
+const SCRIPT_PATH = new URL(
+  '../../../scripts/check-stellar-deployment-manifest.mjs',
+  import.meta.url,
+);
+const DEMO_MANIFEST_PATH = new URL('./deployment-manifest.ts', import.meta.url);
+
+const CANONICAL_NETWORK_NAMES: Record<string, string> = {
+  'stellar-testnet': 'testnet',
+  'stellar-futurenet': 'futurenet',
+  'stellar-public': 'public',
+};
+
+const CANONICAL_CONTRACT_NAMES: Record<string, Set<string>> = {
+  announcer: new Set(['stealth-announcer', 'wraith-stealth-announcer']),
+  registry: new Set(['stealth-registry', 'wraith-stealth-registry']),
+  names: new Set(['wraith-names', 'names']),
+};
+
 /** A valid address with one payload character changed: same shape, broken checksum. */
 function corrupt(contractId: string): string {
   const index = 20;
@@ -21,13 +44,108 @@ function corrupt(contractId: string): string {
   return `${contractId.slice(0, index)}${replacement}${contractId.slice(index + 1)}`;
 }
 
+function contractIdForSeed(seed: number): string {
+  return StrKey.encodeContract(
+    Buffer.from(Array.from({ length: 32 }, (_, byte) => (byte + seed) & 0xff)),
+  );
+}
+
+function canonicalStellarTable(manifest: unknown): Record<string, Record<string, string>> {
+  const table: Record<string, Record<string, string>> = {
+    testnet: {},
+    futurenet: {},
+    public: {},
+  };
+  const deployments = (manifest as { deployments?: Array<Record<string, unknown>> }).deployments;
+  for (const dep of deployments ?? []) {
+    if (dep.chain !== 'stellar') continue;
+    const network = CANONICAL_NETWORK_NAMES[String(dep.network)];
+    if (!network) continue;
+    for (const contract of (dep.contracts as Array<Record<string, unknown>>) ?? []) {
+      for (const [key, names] of Object.entries(CANONICAL_CONTRACT_NAMES)) {
+        if (names.has(String(contract.name))) table[network][key] = String(contract.id);
+      }
+    }
+  }
+  return table;
+}
+
+function withManifestSha(mutated: any) {
+  mutated.source.manifestSha = createHash('sha256')
+    .update(`${JSON.stringify(mutated.manifest, null, 2)}\n`)
+    .digest('hex');
+  return mutated;
+}
+
+function withStellarRecord(
+  base: typeof pinned,
+  contracts: Array<{ name: string; id: string }>,
+): typeof pinned {
+  const mutated = structuredClone(base) as any;
+  mutated.manifest.deployments.push({
+    chain: 'stellar',
+    network: 'stellar-testnet',
+    networkId: 'Test SDF Network ; September 2015',
+    rpcUrl: 'https://soroban-testnet.stellar.org',
+    recordedBy: 'test',
+    contracts,
+  });
+  return withManifestSha(mutated);
+}
+
+function demoManifestSource(table: Record<string, Record<string, string>> = {}): string {
+  const render = (contracts: Record<string, string> | undefined) => {
+    const entries = Object.entries(contracts ?? {});
+    if (entries.length === 0) return '{}';
+    return `{\n${entries.map(([contract, id]) => `    ${contract}: '${id}',`).join('\n')}\n  }`;
+  };
+  return [
+    'export const STELLAR_DEPLOYMENT_MANIFEST = {',
+    `  testnet: ${render(table.testnet)},`,
+    `  futurenet: ${render(table.futurenet)},`,
+    `  public: ${render(table.public)},`,
+    '};',
+    '',
+  ].join('\n');
+}
+
+function runManifestCheck(pinnedJson: unknown, demoManifestSourceText?: string) {
+  const dir = mkdtempSync(join(tmpdir(), 'stellar-manifest-'));
+  try {
+    mkdirSync(join(dir, 'src/lib/stellar'), { recursive: true });
+    mkdirSync(join(dir, 'scripts'), { recursive: true });
+    writeFileSync(
+      join(dir, 'src/lib/stellar/canonical-manifest.pinned.json'),
+      `${JSON.stringify(pinnedJson, null, 2)}\n`,
+    );
+    writeFileSync(
+      join(dir, 'src/lib/stellar/deployment-manifest.ts'),
+      demoManifestSourceText ?? readFileSync(DEMO_MANIFEST_PATH, 'utf8'),
+    );
+    writeFileSync(
+      join(dir, 'scripts/check-stellar-deployment-manifest.mjs'),
+      readFileSync(SCRIPT_PATH, 'utf8'),
+    );
+    execFileSync('node', ['scripts/check-stellar-deployment-manifest.mjs'], {
+      cwd: dir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    return { ok: true, output: '' };
+  } catch (e: any) {
+    return { ok: false, output: String(e.stderr || e.stdout || e.message) };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 afterEach(() => {
   vi.unstubAllEnvs();
 });
 
 describe('Stellar deployment manifest', () => {
-  it('matches the pinned canonical manifest snapshot', () => {
-    expect(STELLAR_DEPLOYMENT_MANIFEST).toEqual(pinned.demo.stellar);
+  it('matches the pinned canonical Stellar deployment records', () => {
+    expect(STELLAR_DEPLOYMENT_MANIFEST).toEqual(canonicalStellarTable(pinned.manifest));
   });
 
   it('records canonical source metadata for the pinned revision', async () => {
@@ -35,6 +153,7 @@ describe('Stellar deployment manifest', () => {
     expect(pinned.source.path).toBe('deployments/manifest.json');
     expect(pinned.source.commit).toMatch(/^[0-9a-f]{40}$/);
     expect(pinned.source.manifestSha).toMatch(/^[0-9a-f]{64}$/);
+    expect(pinned.source.canonicalUrl).toContain(pinned.source.commit);
     const canonicalJson = `${JSON.stringify(pinned.manifest, null, 2)}\n`;
     const expectedSha = Array.from(
       new Uint8Array(
@@ -46,90 +165,19 @@ describe('Stellar deployment manifest', () => {
     expect(pinned.source.manifestSha).toBe(expectedSha);
   });
 
+  it('fails closed while the pinned canonical manifest has no Stellar records', () => {
+    const canonical = canonicalStellarTable(pinned.manifest);
+    if (canonical.testnet.announcer) return;
+    expect(() => getStellarContractId('announcer', 'testnet')).toThrow(/not deployed/);
+    expect(() => getStellarContractId('registry', 'testnet')).toThrow(/not deployed/);
+    expect(() => getStellarContractId('names', 'testnet')).toThrow(/not deployed/);
+  });
+
   it('only lists contract addresses the SDK accepts', () => {
     for (const [network, contracts] of Object.entries(STELLAR_DEPLOYMENT_MANIFEST)) {
       for (const [contract, contractId] of Object.entries(contracts)) {
         expect(StrKey.isValidContract(contractId as string), `${network}.${contract}`).toBe(true);
       }
-    }
-  });
-
-  it('is what the app resolves, so no call site can drift from it', () => {
-    expect(getStellarContractId('announcer', 'testnet')).toBe(ANNOUNCER_TESTNET);
-    expect(getStellarContractId('registry', 'testnet')).toBe(REGISTRY_TESTNET);
-  });
-
-  it('recognizes canonical Stellar contract name forms and fails on changed IDs', async () => {
-    const { readFileSync, mkdtempSync, writeFileSync, rmSync, mkdirSync } = await import('node:fs');
-    const { createHash } = await import('node:crypto');
-    const { execFileSync } = await import('node:child_process');
-    const { tmpdir } = await import('node:os');
-    const { join } = await import('node:path');
-
-    const scriptPath = new URL(
-      '../../../scripts/check-stellar-deployment-manifest.mjs',
-      import.meta.url,
-    );
-    const script = readFileSync(scriptPath, 'utf8');
-    for (const name of [
-      'stealth-announcer',
-      'stealth-registry',
-      'wraith-stealth-announcer',
-      'wraith-stealth-registry',
-    ]) {
-      expect(script).toContain(`'${name}'`);
-    }
-
-    const runCheck = (mutated: unknown) => {
-      const dir = mkdtempSync(join(tmpdir(), 'stellar-manifest-'));
-      try {
-        mkdirSync(join(dir, 'src/lib/stellar'), { recursive: true });
-        mkdirSync(join(dir, 'scripts'), { recursive: true });
-        writeFileSync(
-          join(dir, 'src/lib/stellar/canonical-manifest.pinned.json'),
-          JSON.stringify(mutated, null, 2) + '\n',
-        );
-        writeFileSync(
-          join(dir, 'src/lib/stellar/deployment-manifest.ts'),
-          readFileSync(new URL('./deployment-manifest.ts', import.meta.url), 'utf8'),
-        );
-        writeFileSync(join(dir, 'scripts/check-stellar-deployment-manifest.mjs'), script);
-        execFileSync('node', ['scripts/check-stellar-deployment-manifest.mjs'], {
-          cwd: dir,
-          encoding: 'utf8',
-          stdio: ['ignore', 'pipe', 'pipe'],
-        });
-        return { ok: true, output: '' };
-      } catch (e: any) {
-        return { ok: false, output: String(e.stderr || e.stdout || e.message) };
-      } finally {
-        rmSync(dir, { recursive: true, force: true });
-      }
-    };
-
-    const cases = [
-      { canonicalName: 'stealth-announcer', contract: 'announcer' },
-      { canonicalName: 'stealth-registry', contract: 'registry' },
-    ] as const;
-
-    for (const c of cases) {
-      const mutated = structuredClone(pinned) as any;
-      mutated.manifest.deployments.push({
-        chain: 'stellar',
-        network: 'stellar-testnet',
-        networkId: 'Test SDF Network ; September 2015',
-        rpcUrl: 'https://soroban-testnet.stellar.org',
-        recordedBy: 'test',
-        contracts: [{ name: c.canonicalName, id: StrKey.encodeContract(Buffer.alloc(32, 7)) }],
-      });
-      mutated.source.manifestSha = createHash('sha256')
-        .update(`${JSON.stringify(mutated.manifest, null, 2)}\n`)
-        .digest('hex');
-
-      const result = runCheck(mutated);
-      expect(result.ok).toBe(false);
-      expect(result.output).toMatch(/Canonical manifest drift detected/);
-      expect(result.output).toContain(`testnet.${c.contract}`);
     }
   });
 
@@ -142,6 +190,79 @@ describe('Stellar deployment manifest', () => {
         seen.set(contractId as string, `${network}.${contract}`);
       }
     }
+  });
+
+  it('passes the manifest check for the current pinned canonical source', () => {
+    const result = runManifestCheck(pinned);
+    expect(result.ok, result.output).toBe(true);
+  });
+
+  it('rejects an independently authored Stellar ID when canonical has no record', () => {
+    const demo = demoManifestSource({ testnet: { announcer: ANNOUNCER_TESTNET } });
+    const result = runManifestCheck(pinned, demo);
+    expect(result.ok).toBe(false);
+    expect(result.output).toMatch(/independently authored|no canonical Stellar record/);
+    expect(result.output).toContain('testnet.announcer');
+  });
+
+  it('fails when a canonical Stellar ID changes for each supported contract', () => {
+    const originalId = contractIdForSeed(7);
+    const changedId = contractIdForSeed(9);
+    const cases = [
+      { canonicalName: 'stealth-announcer', contract: 'announcer' },
+      { canonicalName: 'wraith-stealth-announcer', contract: 'announcer' },
+      { canonicalName: 'stealth-registry', contract: 'registry' },
+      { canonicalName: 'wraith-stealth-registry', contract: 'registry' },
+      { canonicalName: 'wraith-names', contract: 'names' },
+      { canonicalName: 'names', contract: 'names' },
+    ] as const;
+
+    for (const c of cases) {
+      const baseline = withStellarRecord(pinned, [{ name: c.canonicalName, id: originalId }]);
+      const demo = demoManifestSource({ testnet: { [c.contract]: originalId } });
+      const baselineResult = runManifestCheck(baseline, demo);
+      expect(baselineResult.ok, `${c.canonicalName}: ${baselineResult.output}`).toBe(true);
+
+      const changed = withStellarRecord(pinned, [{ name: c.canonicalName, id: changedId }]);
+      const changedResult = runManifestCheck(changed, demo);
+      expect(changedResult.ok).toBe(false);
+      expect(changedResult.output).toMatch(/Canonical manifest drift detected/);
+      expect(changedResult.output).toContain(`testnet.${c.contract}`);
+    }
+  });
+
+  it('rejects a missing demo entry when the canonical manifest adds a Stellar ID', () => {
+    const canonical = withStellarRecord(pinned, [
+      { name: 'stealth-announcer', id: ANNOUNCER_TESTNET },
+    ]);
+    const result = runManifestCheck(canonical, demoManifestSource());
+    expect(result.ok).toBe(false);
+    expect(result.output).toMatch(/demo table omits/);
+    expect(result.output).toContain('testnet.announcer');
+  });
+
+  it('rejects a pinned manifest whose SHA-256 does not match its content', () => {
+    const mutated = structuredClone(pinned) as any;
+    mutated.source.manifestSha = '0'.repeat(64);
+    const result = runManifestCheck(mutated);
+    expect(result.ok).toBe(false);
+    expect(result.output).toMatch(/SHA-256 mismatch/);
+  });
+
+  it('rejects a canonical manifest with an unsupported Stellar network', () => {
+    const mutated = structuredClone(pinned) as any;
+    mutated.manifest.deployments.push({
+      chain: 'stellar',
+      network: 'stellar-customnet',
+      networkId: 'Custom',
+      rpcUrl: 'https://example.invalid',
+      recordedBy: 'test',
+      contracts: [{ name: 'stealth-announcer', id: ANNOUNCER_TESTNET }],
+    });
+    withManifestSha(mutated);
+    const result = runManifestCheck(mutated);
+    expect(result.ok).toBe(false);
+    expect(result.output).toMatch(/unsupported Stellar network/);
   });
 });
 
@@ -205,7 +326,7 @@ describe('network selection', () => {
 describe('getStellarContractId fail-closed paths', () => {
   it('refuses a contract with no deployment on the selected network', () => {
     expect(() => getStellarContractId('announcer', 'public')).toThrow(/not deployed/);
-    expect(() => getStellarContractId('names', 'testnet')).toThrow(/not deployed/);
+    expect(() => getStellarContractId('names', 'futurenet')).toThrow(/not deployed/);
   });
 
   it('refuses an unsupported network rather than falling back to testnet', () => {
@@ -222,19 +343,23 @@ describe('getStellarContractId fail-closed paths', () => {
   });
 
   it('takes an override for a redeploy without touching the manifest', () => {
-    const redeployed = StrKey.encodeContract(
-      Buffer.from(Array.from({ length: 32 }, (_, byte) => byte + 40)),
-    );
+    const redeployed = contractIdForSeed(40);
     vi.stubEnv('VITE_STELLAR_REGISTRY_CONTRACT_ID', redeployed);
     expect(getStellarContractId('registry', 'testnet')).toBe(redeployed);
   });
 
-  it('ignores a blank override so a mis-set env var cannot disable the manifest', () => {
+  it('ignores a blank override so a mis-set env var cannot disable the record', () => {
+    const expected = canonicalStellarTable(pinned.manifest).testnet.announcer;
     vi.stubEnv('VITE_STELLAR_ANNOUNCER_CONTRACT_ID', '   ');
-    expect(getStellarContractId('announcer', 'testnet')).toBe(ANNOUNCER_TESTNET);
+    if (expected) {
+      expect(getStellarContractId('announcer', 'testnet')).toBe(expected);
+    } else {
+      expect(() => getStellarContractId('announcer', 'testnet')).toThrow(/not deployed/);
+    }
   });
 
-  it('uses the same generated manifest record across main-thread and worker consumers', async () => {
+  it('uses the same resolved deployment record across main-thread and worker consumers', async () => {
+    vi.stubEnv('VITE_STELLAR_ANNOUNCER_CONTRACT_ID', ANNOUNCER_TESTNET);
     const expectedAnnouncer = getStellarContractId('announcer', 'testnet');
     const fetchSpy = vi.fn().mockResolvedValue({
       ok: true,
@@ -261,7 +386,7 @@ describe('getStellarContractId fail-closed paths', () => {
       },
     });
 
-    // Main thread and worker both receive the same manifest-resolved ID.
+    // Main thread and worker both receive the same resolved contract ID.
     expect(expectedAnnouncer).toBe(ANNOUNCER_TESTNET);
     expect(fetchSpy).toHaveBeenCalled();
     const fetchBody = JSON.parse((fetchSpy.mock.calls[0][1] as RequestInit).body as string);

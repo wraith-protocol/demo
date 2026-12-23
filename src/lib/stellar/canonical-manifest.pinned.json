@@ -3,10 +3,9 @@
     "repo": "wraith-protocol/contracts",
     "ref": "develop",
     "path": "deployments/manifest.json",
-    "commit": "b8974c1b7519f85a1f558f685b875fd914c58d72",
+    "commit": "c5d4f1a7188bf70a8f1fb559ad9f0c4061462125",
     "manifestSha": "38c716901996f8a79ad4fde5e0ea54a8f9eec9c59d72c60b5a2d001b8869af12",
-    "canonicalUrl": "https://raw.githubusercontent.com/wraith-protocol/contracts/develop/deployments/manifest.json",
-    "manifestSha256": "38c716901996f8a79ad4fde5e0ea54a8f9eec9c59d72c60b5a2d001b8869af12"
+    "canonicalUrl": "https://raw.githubusercontent.com/wraith-protocol/contracts/c5d4f1a7188bf70a8f1fb559ad9f0c4061462125/deployments/manifest.json"
   },
   "manifest": {
     "$schema": "./schema/v1.json",
@@ -255,15 +254,5 @@
         ]
       }
     ]
-  },
-  "demo": {
-    "stellar": {
-      "testnet": {
-        "announcer": "CCJLJ2QRBJAAKIG6ELNQVXLLWMKKWVN5O2FKWUETHZGMPAD4MHK7WVWL",
-        "registry": "CC2LAUCXYOPJ4DV4CYXNXYAXRDVOTMAWFF76W4WFD5OVQBD6TN4PYYJ5"
-      },
-      "futurenet": {},
-      "public": {}
-    }
   }
 }

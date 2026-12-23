@@ -42,6 +42,15 @@ const startPwaUpdateServer =
     requestedProjects.length === 0 ||
     requestedProjects.some((project) => project.includes('pwa')));
 
+// Explicit test-only overrides for the deterministic Stellar mocks. The app
+// fails closed while the canonical deployment manifest has no Stellar record,
+// so the E2E dev server opts in with the fixture contract IDs used by
+// e2e/fixtures.ts. Production builds keep the fail-closed manifest table.
+const stellarTestEnv = {
+  VITE_STELLAR_ANNOUNCER_CONTRACT_ID: 'CCJLJ2QRBJAAKIG6ELNQVXLLWMKKWVN5O2FKWUETHZGMPAD4MHK7WVWL',
+  VITE_STELLAR_REGISTRY_CONTRACT_ID: 'CC2LAUCXYOPJ4DV4CYXNXYAXRDVOTMAWFF76W4WFD5OVQBD6TN4PYYJ5',
+};
+
 export default defineConfig({
   testDir: '.',
   testMatch: ['**/tests/**/*.spec.ts', '**/e2e/**/*.spec.ts'],
@@ -131,6 +140,7 @@ export default defineConfig({
       ? [
           {
             command: 'pnpm dev',
+            env: stellarTestEnv,
             url: 'http://127.0.0.1:5173',
             reuseExistingServer: !process.env.CI,
             timeout: 120_000,

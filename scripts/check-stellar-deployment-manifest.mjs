@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Fails CI when the demo's Stellar deployment table drifts from the pinned
+ * Fails CI when the demo's Stellar deployment table disagrees with the pinned
  * canonical manifest source.
  *
  * The canonical source of truth is wraith-protocol/contracts
@@ -10,12 +10,12 @@
  *
  * Checks:
  *  - pinned snapshot has required source metadata (repo/ref/path/commit/sha)
- *  - demo manifest IDs match the pinned Stellar deployment record
+ *    and the SHA-256 covers the exact pinned manifest content
+ *  - the demo table contains only IDs present in the pinned canonical manifest
+ *    for the same network; independently authored IDs fail closed
+ *  - canonical Stellar records must be accounted for in the demo table
  *  - every deployed contract ID is a valid Stellar contract address
- *  - networks missing from the pinned canonical record fail closed in code
- *    (covered by unit tests) and cannot be "added" implicitly here
- *  - when canonical manifest includes a Stellar deployment entry, its IDs must
- *    match the demo/pinned record (drift fails closed)
+ *  - unsupported canonical Stellar networks fail closed
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -111,6 +111,14 @@ function normalizePinned(pinned) {
   if (!/^[0-9a-f]{64}$/.test(source.manifestSha)) {
     throw new Error('Pinned manifest source.manifestSha must be a SHA-256 hex digest.');
   }
+  if (!/^[0-9a-f]{40}$/.test(source.commit)) {
+    throw new Error('Pinned manifest source.commit must be a 40-character git commit SHA.');
+  }
+  if (!source.canonicalUrl.includes(source.commit)) {
+    throw new Error(
+      'Pinned manifest source.canonicalUrl must reference the pinned source.commit so the snapshot is reproducible.',
+    );
+  }
   if (source.repo !== 'wraith-protocol/contracts') {
     throw new Error(
       `Pinned manifest source.repo must be wraith-protocol/contracts (got ${source.repo}).`,
@@ -126,16 +134,7 @@ function normalizePinned(pinned) {
   if (!isRecord(manifest) || !Array.isArray(manifest.deployments)) {
     throw new Error('Pinned manifest must contain manifest.deployments[].');
   }
-
-  const demo = pinned.demo;
-  if (!isRecord(demo) || !isRecord(demo.stellar)) {
-    throw new Error('Pinned manifest must contain demo.stellar mapping.');
-  }
   return pinned;
-}
-
-function expectedFromPinned(pinned) {
-  return pinned.demo.stellar;
 }
 
 const CANONICAL_STELLAR_CONTRACT_NAMES = {
@@ -144,26 +143,48 @@ const CANONICAL_STELLAR_CONTRACT_NAMES = {
   names: new Set(['wraith-names', 'names']),
 };
 
+const CANONICAL_STELLAR_NETWORK_NAMES = {
+  'stellar-testnet': 'testnet',
+  'stellar-futurenet': 'futurenet',
+  'stellar-public': 'public',
+};
+
 function canonicalStellarEntries(pinned) {
   const map = new Map();
   for (const dep of pinned.manifest.deployments) {
-    if (!isRecord(dep) || dep.chain !== 'stellar' || !isNonEmptyString(dep.network)) continue;
+    if (!isRecord(dep) || dep.chain !== 'stellar') continue;
+    if (!isNonEmptyString(dep.network)) {
+      throw new Error('Canonical manifest has a Stellar deployment without a network name.');
+    }
+    const network = CANONICAL_STELLAR_NETWORK_NAMES[dep.network];
+    if (!network) {
+      throw new Error(
+        `Canonical manifest contains unsupported Stellar network "${dep.network}". Add explicit support before accepting it.`,
+      );
+    }
+    if (map.has(network)) {
+      throw new Error(`Canonical manifest contains duplicate Stellar network "${dep.network}".`);
+    }
     const ids = {};
     for (const contract of Array.isArray(dep.contracts) ? dep.contracts : []) {
       if (!isRecord(contract) || !isNonEmptyString(contract.name) || !isNonEmptyString(contract.id))
         continue;
-      if (CANONICAL_STELLAR_CONTRACT_NAMES.announcer.has(contract.name))
-        ids.announcer = contract.id;
-      if (CANONICAL_STELLAR_CONTRACT_NAMES.registry.has(contract.name)) ids.registry = contract.id;
-      if (CANONICAL_STELLAR_CONTRACT_NAMES.names.has(contract.name)) ids.names = contract.id;
+      for (const [key, names] of Object.entries(CANONICAL_STELLAR_CONTRACT_NAMES)) {
+        if (!names.has(contract.name)) continue;
+        if (ids[key]) {
+          throw new Error(
+            `Canonical manifest has duplicate ${key} contract records for "${dep.network}".`,
+          );
+        }
+        ids[key] = contract.id;
+      }
     }
-    map.set(dep.network, ids);
+    map.set(network, ids);
   }
   return map;
 }
 
 function sha256Hex(text) {
-  // Node 18+ provides crypto.webcrypto-less createHash via node:crypto.
   return crypto.createHash('sha256').update(text).digest('hex');
 }
 
@@ -177,63 +198,53 @@ function main() {
     );
   }
   const demo = parseDemoManifest(fs.readFileSync(DEMO_MANIFEST_PATH, 'utf8'));
-  const expected = expectedFromPinned(pinned);
   const canonical = canonicalStellarEntries(pinned);
 
   const networks = ['testnet', 'futurenet', 'public'];
   for (const network of networks) {
     const demoIds = demo[network] || {};
-    const expectedIds = expected[network] || {};
+    const canonicalIds = canonical.get(network) || {};
     for (const contract of ['announcer', 'registry', 'names']) {
-      const demoId = demoIds[contract];
-      const expectedId = expectedIds[contract];
-      if ((demoId || '') !== (expectedId || '')) {
-        fail(
-          `${network}.${contract} does not match pinned demo manifest (demo=${demoId || '<missing>'}, pinned=${expectedId || '<missing>'}). Update the pinned manifest and demo table together after reviewing the canonical source.`,
-        );
+      const demoId = demoIds[contract] || '';
+      const canonicalId = canonicalIds[contract] || '';
+      if (demoId !== canonicalId) {
+        if (!canonicalId) {
+          fail(
+            `${network}.${contract} is independently authored in the demo table (demo=${demoId || '<missing>'}) with no canonical Stellar record in the pinned manifest. Remove it so callers fail closed, or pin a canonical manifest that contains this deployment.`,
+          );
+        } else if (!demoId) {
+          fail(
+            `Canonical manifest has ${network}.${contract}=${canonicalId} but the demo table omits it. Update the demo table and pinned manifest together after reviewing the canonical source.`,
+          );
+        } else {
+          fail(
+            `Canonical manifest drift detected for ${network}.${contract}: canonical=${canonicalId} demo=${demoId}. Review the contracts deployment change, then update the pinned manifest and demo table in the same PR.`,
+          );
+        }
       }
       if (demoId && !isStellarContractId(demoId)) {
         fail(`${network}.${contract} has an invalid Stellar contract address: ${demoId}`);
       }
-    }
-  }
-
-  // If the canonical manifest starts publishing Stellar deployments, they must
-  // match the pinned/demo record exactly. This is the drift check requested by
-  // the issue: a changed canonical contract ID fails CI until reviewed.
-  const networkNameMap = {
-    'stellar-testnet': 'testnet',
-    'stellar-futurenet': 'futurenet',
-    'stellar-public': 'public',
-  };
-  for (const [canonicalNetwork, ids] of canonical.entries()) {
-    const localNetwork = networkNameMap[canonicalNetwork];
-    if (!localNetwork) {
-      fail(
-        `Canonical manifest contains unsupported Stellar network "${canonicalNetwork}". Add explicit support before accepting it.`,
-      );
-      continue;
-    }
-    for (const contract of ['announcer', 'registry', 'names']) {
-      const canonicalId = ids[contract] || '';
-      const pinnedId = (expected[localNetwork] || {})[contract] || '';
-      if (canonicalId !== pinnedId) {
-        fail(
-          `Canonical manifest drift detected for ${localNetwork}.${contract}: canonical=${canonicalId || '<missing>'} pinned=${pinnedId || '<missing>'}. Review the contracts deployment change, then update the pinned manifest and demo table in the same PR.`,
-        );
-      }
       if (canonicalId && !isStellarContractId(canonicalId)) {
         fail(
-          `Canonical manifest has invalid Stellar contract address for ${localNetwork}.${contract}: ${canonicalId}`,
+          `Canonical manifest has invalid Stellar contract address for ${network}.${contract}: ${canonicalId}`,
         );
       }
     }
   }
 
   if (process.exitCode) process.exit(process.exitCode);
+  const stellarSummary =
+    canonical.size === 0
+      ? 'no canonical stellar records; demo table must stay empty (fail closed)'
+      : [...canonical.keys()].join(', ');
   console.log(
-    `deployment-manifest: ok (pinned ${pinned.source.repo}@${pinned.source.commit.slice(0, 12)} ${pinned.source.path}, sha256 ${pinned.source.manifestSha.slice(0, 12)})`,
+    `deployment-manifest: ok (pinned ${pinned.source.repo}@${pinned.source.commit.slice(0, 12)} ${pinned.source.path}, sha256 ${pinned.source.manifestSha.slice(0, 12)}; stellar: ${stellarSummary})`,
   );
 }
 
-main();
+try {
+  main();
+} catch (error) {
+  fail(error instanceof Error ? error.message : String(error));
+}
