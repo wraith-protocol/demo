@@ -34,6 +34,16 @@ export interface HorizonMockConfig {
   address?: string;
 }
 
+export interface ClipboardMockConfig {
+  initialText?: string;
+}
+
+export interface ClipboardFixture {
+  mock: (config?: ClipboardMockConfig) => Promise<void>;
+  readText: () => Promise<string>;
+  writeText: (text: string) => Promise<void>;
+}
+
 const DEFAULT_WALLET_ADDRESS = 'GCDURJMLJBNVUVWXZ7UBXEIAEC4ONEWPWK6KDUUSDTUJJGXCSMBC2XHX';
 
 export const test = base.extend<{
@@ -43,6 +53,7 @@ export const test = base.extend<{
   horizon: {
     mock: (config: Partial<HorizonMockConfig>) => Promise<void>;
   };
+  clipboard: ClipboardFixture;
 }>({
   freighter: async ({ page }, use) => {
     const mock = async (config: Partial<FreighterMockConfig>) => {
@@ -314,6 +325,81 @@ export const test = base.extend<{
     };
 
     await use({ mock });
+  },
+
+  clipboard: async ({ page }, use) => {
+    let installed = false;
+
+    const assertInstalled = () => {
+      if (!installed) {
+        throw new Error(
+          'Missing deterministic clipboard fixture: call await clipboard.mock() before navigating or interacting with clipboard controls.',
+        );
+      }
+    };
+
+    const mock = async (config: ClipboardMockConfig = {}) => {
+      installed = true;
+      const initialText = config.initialText ?? '';
+
+      await page.addInitScript((seedText: string) => {
+        const state = {
+          text: seedText,
+          writes: [] as string[],
+        };
+
+        (window as any).__wraithClipboardMock = state;
+
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: {
+            writeText: async (value: string) => {
+              state.text = String(value);
+              state.writes.push(state.text);
+            },
+            readText: async () => state.text,
+          },
+        });
+      }, initialText);
+    };
+
+    const readText = async () => {
+      assertInstalled();
+      const result = await page.evaluate(() => {
+        const state = (window as any).__wraithClipboardMock;
+        if (!state || typeof state.text !== 'string') {
+          return { active: false as const, text: '' };
+        }
+        return { active: true as const, text: state.text as string };
+      });
+
+      if (!result.active) {
+        throw new Error(
+          'Deterministic clipboard fixture is not active in the current page context. Call await clipboard.mock() before page.goto().',
+        );
+      }
+
+      return result.text;
+    };
+
+    const writeText = async (text: string) => {
+      assertInstalled();
+      const active = await page.evaluate((value: string) => {
+        const state = (window as any).__wraithClipboardMock;
+        if (!state) return false;
+        state.text = value;
+        state.writes.push(value);
+        return true;
+      }, text);
+
+      if (!active) {
+        throw new Error(
+          'Deterministic clipboard fixture is not active in the current page context. Call await clipboard.mock() before page.goto().',
+        );
+      }
+    };
+
+    await use({ mock, readText, writeText });
   },
 });
 

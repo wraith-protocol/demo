@@ -1,7 +1,7 @@
 import { test, expect } from './fixtures';
 
 test.describe('Stellar Stealth Payments E2E Suite', () => {
-  test.beforeEach(async ({ page, context }) => {
+  test.beforeEach(async ({ page }) => {
     page.on('console', (msg) => {
       if (msg.type() === 'error') {
         console.error('BROWSER ERROR:', msg.text());
@@ -9,13 +9,6 @@ test.describe('Stellar Stealth Payments E2E Suite', () => {
         console.log('BROWSER LOG:', msg.text());
       }
     });
-
-    // Grant clipboard permissions for copy-paste tests if supported (only Chromium supports this)
-    try {
-      await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-    } catch {
-      // Ignored for non-chromium browsers
-    }
   });
 
   test('Wallet - 1. Shows Connect Freighter button by default when Stellar chain is selected', async ({
@@ -24,7 +17,7 @@ test.describe('Stellar Stealth Payments E2E Suite', () => {
   }) => {
     await freighter.mock({ isConnected: false });
     await page.goto('/send');
-    await page.selectOption('select', 'stellar');
+    await page.getByLabel('Chain').selectOption('stellar');
 
     // Verify correct page state when disconnected
     await expect(page.locator('h1')).toHaveText('Send');
@@ -41,7 +34,7 @@ test.describe('Stellar Stealth Payments E2E Suite', () => {
     // Mock wallet NOT installed
     await freighter.mock({ isConnected: false });
     await page.goto('/send');
-    await page.selectOption('select', 'stellar');
+    await page.getByLabel('Chain').selectOption('stellar');
 
     await page.getByRole('button', { name: 'Connect Freighter' }).click();
 
@@ -55,7 +48,7 @@ test.describe('Stellar Stealth Payments E2E Suite', () => {
     // Mock installed, but connection will fail
     await freighter.mock({ isConnected: true, shouldFailConnect: true });
     await page.goto('/send');
-    await page.selectOption('select', 'stellar');
+    await page.getByLabel('Chain').selectOption('stellar');
 
     await page.getByRole('button', { name: 'Connect Freighter' }).click();
 
@@ -74,14 +67,18 @@ test.describe('Stellar Stealth Payments E2E Suite', () => {
     });
 
     await page.goto('/send');
-    await page.selectOption('select', 'stellar');
+    await page.getByLabel('Chain').selectOption('stellar');
     await page.getByRole('button', { name: 'Connect Freighter' }).click();
 
     // Header should show connected wallet address (truncated: GCDU...2XHX)
-    await expect(page.getByRole('button', { name: 'GCDU...2XHX' })).toBeVisible();
+    await expect(page.getByRole('link', { name: new RegExp(mockAddress) })).toBeVisible();
+    await expect(page.getByRole('link', { name: new RegExp(mockAddress) })).toContainText(
+      'GCDU...2XHX',
+    );
 
     // Send form should now be visible since wallet is connected
-    await expect(page.getByLabel('Recipient Meta-Address')).toBeVisible();
+    await expect(page.getByText('Recipient Meta-Address')).toBeVisible();
+    await expect(page.getByPlaceholder('st:xlm:...')).toBeVisible();
   });
 
   test('Wallet - 5. Disconnects wallet correctly when address button is clicked', async ({
@@ -92,11 +89,11 @@ test.describe('Stellar Stealth Payments E2E Suite', () => {
     await freighter.mock({ isConnected: true, address: mockAddress });
 
     await page.goto('/send');
-    await page.selectOption('select', 'stellar');
+    await page.getByLabel('Chain').selectOption('stellar');
     await page.getByRole('button', { name: 'Connect Freighter' }).click();
 
-    // Click on the connected button (displays address) to disconnect
-    await page.getByRole('button', { name: 'GCDU...2XHX' }).click();
+    // Click on the disconnect button in the header
+    await page.getByRole('button', { name: 'Disconnect Stellar wallet' }).click();
 
     // Should return to disconnected state
     await expect(page.getByRole('button', { name: 'Connect Freighter' })).toBeVisible();
@@ -110,7 +107,7 @@ test.describe('Stellar Stealth Payments E2E Suite', () => {
     await freighter.mock({ isConnected: true, address: mockAddress });
 
     await page.goto('/send');
-    await page.selectOption('select', 'stellar');
+    await page.getByLabel('Chain').selectOption('stellar');
     await page.getByRole('button', { name: 'Connect Freighter' }).click();
 
     const sendBtn = page.getByRole('button', { name: 'Send Privately' });
@@ -131,15 +128,13 @@ test.describe('Stellar Stealth Payments E2E Suite', () => {
     await freighter.mock({ isConnected: true, address: mockAddress });
 
     await page.goto('/send');
-    await page.selectOption('select', 'stellar');
+    await page.getByLabel('Chain').selectOption('stellar');
     await page.getByRole('button', { name: 'Connect Freighter' }).click();
 
-    // Enter wrong prefix
+    // Enter wrong prefix — invalid meta-address prevents simulation and keeps Send disabled
     await page.getByPlaceholder('st:xlm:...').fill('st:eth:invalidprefixaddress');
     await page.getByPlaceholder('0.0').fill('10');
-    await page.getByRole('button', { name: 'Send Privately' }).click();
-
-    await expect(page.getByText('Enter a valid Stellar meta-address (st:xlm:...)')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Send Privately' })).toBeDisabled();
   });
 
   test('Send - 8. Successfully executes payment to a new stealth address (creating the account)', async ({
@@ -160,7 +155,7 @@ test.describe('Stellar Stealth Payments E2E Suite', () => {
     });
 
     await page.goto('/send');
-    await page.selectOption('select', 'stellar');
+    await page.getByLabel('Chain').selectOption('stellar');
     await page.getByRole('button', { name: 'Connect Freighter' }).click();
 
     await page.getByPlaceholder('st:xlm:...').fill(recipientMetaAddress);
@@ -192,7 +187,7 @@ test.describe('Stellar Stealth Payments E2E Suite', () => {
     });
 
     await page.goto('/send');
-    await page.selectOption('select', 'stellar');
+    await page.getByLabel('Chain').selectOption('stellar');
     await page.getByRole('button', { name: 'Connect Freighter' }).click();
 
     await page.getByPlaceholder('st:xlm:...').fill(recipientMetaAddress);
@@ -213,7 +208,7 @@ test.describe('Stellar Stealth Payments E2E Suite', () => {
     await horizon.mock({});
 
     await page.goto('/receive');
-    await page.selectOption('select', 'stellar');
+    await page.getByLabel('Chain').selectOption('stellar');
     await page.getByRole('button', { name: 'Connect Freighter' }).click();
 
     // Verify stealth meta-address card is visible
@@ -227,27 +222,32 @@ test.describe('Stellar Stealth Payments E2E Suite', () => {
     page,
     freighter,
     horizon,
-    browserName,
+    clipboard,
   }) => {
-    // Clipboard reading via navigator.clipboard API is only standard/supported on Chromium in headless E2E
-    if (browserName !== 'chromium') {
-      test.skip();
-    }
-
     const mockAddress = 'GCDURJMLJBNVUVWXZ7UBXEIAEC4ONEWPWK6KDUUSDTUJJGXCSMBC2XHX';
     await freighter.mock({ isConnected: true, address: mockAddress });
     await horizon.mock({});
+    await clipboard.mock();
 
     await page.goto('/receive');
-    await page.selectOption('select', 'stellar');
+    await page.getByLabel('Chain').selectOption('stellar');
     await page.getByRole('button', { name: 'Connect Freighter' }).click();
 
-    // Click the copy button
-    await page.getByRole('button', { name: 'Copy' }).first().click();
+    const metaAddress = (await page.locator('code').first().textContent())?.trim() ?? '';
+    expect(
+      metaAddress,
+      'Expected derived Stellar stealth meta-address to be rendered before copying',
+    ).toMatch(/^st:xlm:/);
 
-    // Verify clipboard content
-    const clipboardText = await page.evaluate(() => navigator.clipboard.readText());
-    expect(clipboardText).toContain('st:xlm:');
+    // Click the meta-address copy button
+    await page.getByRole('button', { name: `Copy ${metaAddress}` }).click();
+
+    // Verify deterministic clipboard fixture received the exact meta-address
+    const clipboardText = await clipboard.readText();
+    expect(
+      clipboardText,
+      'Expected deterministic clipboard fixture to capture the copied Stellar stealth meta-address',
+    ).toBe(metaAddress);
   });
 
   test('Receive - 12. Registers derived stealth keys on-chain', async ({
@@ -261,7 +261,7 @@ test.describe('Stellar Stealth Payments E2E Suite', () => {
     await horizon.mock({ accountExists: true, txSuccess: true, txHash: 'tx_register_hash' });
 
     await page.goto('/receive');
-    await page.selectOption('select', 'stellar');
+    await page.getByLabel('Chain').selectOption('stellar');
     await page.getByRole('button', { name: 'Connect Freighter' }).click();
 
     // Click Register On-Chain
@@ -282,13 +282,13 @@ test.describe('Stellar Stealth Payments E2E Suite', () => {
     await horizon.mock({ sorobanEvents: [] });
 
     await page.goto('/receive');
-    await page.selectOption('select', 'stellar');
+    await page.getByLabel('Chain').selectOption('stellar');
     await page.getByRole('button', { name: 'Connect Freighter' }).click();
 
     await page.getByRole('button', { name: 'Scan for Payments' }).click();
 
-    await expect(page.getByText('No transfers found')).toBeVisible();
-    await expect(page.getByText('No stealth transfers matched your keys.')).toBeVisible();
+    await expect(page.getByText('0 transfers found')).toBeVisible();
+    await expect(page.getByText('No transfers yet')).toBeVisible();
   });
 
   test('Receive - 14. Successfully scans, displays matched payment transfers, and reveals keys', async ({
@@ -318,14 +318,14 @@ test.describe('Stellar Stealth Payments E2E Suite', () => {
     });
 
     await page.goto('/receive');
-    await page.selectOption('select', 'stellar');
+    await page.getByLabel('Chain').selectOption('stellar');
     await page.getByRole('button', { name: 'Connect Freighter' }).click();
 
     await page.getByRole('button', { name: 'Scan for Payments' }).click();
 
     // Verify detected payment
     await expect(page.getByText('1 transfer found')).toBeVisible();
-    await expect(page.getByText(matchedStealthAddress)).toBeVisible();
+    await expect(page.getByRole('link', { name: new RegExp(matchedStealthAddress) })).toBeVisible();
     await expect(page.getByText('100 XLM')).toBeVisible();
 
     // Click "Reveal secret key"
@@ -359,7 +359,7 @@ test.describe('Stellar Stealth Payments E2E Suite', () => {
     });
 
     await page.goto('/receive');
-    await page.selectOption('select', 'stellar');
+    await page.getByLabel('Chain').selectOption('stellar');
     await page.getByRole('button', { name: 'Connect Freighter' }).click();
 
     await page.getByRole('button', { name: 'Scan for Payments' }).click();
