@@ -101,6 +101,70 @@ describe('storageResilience', () => {
     expect(afterReload.getItem('state')).toBe('{"entries":[{"id":"tx-1"}]}');
   });
 
+  it('does not report recovery after one write while another store is still buffered', () => {
+    const denied = {
+      getItem: vi.fn(() => null),
+      setItem: vi.fn(() => {
+        throw new DOMException('Denied', 'SecurityError');
+      }),
+      removeItem: vi.fn(),
+      clear: vi.fn(),
+      key: vi.fn(() => null),
+      length: 0,
+    } as unknown as Storage;
+    vi.stubGlobal('localStorage', denied);
+
+    const activity = createResilientStorage('wraith-activity-storage');
+    const notifications = createResilientStorage('wraith-notifications-storage');
+    activity.setItem('activity', 'tx-1');
+    notifications.setItem('notifications', 'n-1');
+    expect(getStorageHealth().volatile).toBe(true);
+
+    const restored = new MemoryStorage();
+    vi.stubGlobal('localStorage', restored);
+    activity.setItem('activity', 'tx-2');
+
+    expect(restored.getItem('activity')).toBe('tx-2');
+    expect(restored.getItem('notifications')).toBe('n-1');
+    expect(getStorageHealth().volatile).toBe(false);
+    expect(getStorageHealth().persistent).toBe(true);
+  });
+
+  it('stays volatile when recovery write succeeds but flushing another store fails', () => {
+    const blocked = {
+      getItem: vi.fn(() => null),
+      setItem: vi.fn(() => {
+        throw new DOMException('Denied', 'SecurityError');
+      }),
+      removeItem: vi.fn(),
+      clear: vi.fn(),
+      key: vi.fn(() => null),
+      length: 0,
+    } as unknown as Storage;
+    vi.stubGlobal('localStorage', blocked);
+
+    const activity = createResilientStorage('wraith-activity-storage');
+    const notifications = createResilientStorage('wraith-notifications-storage');
+    activity.setItem('activity', 'tx-1');
+    notifications.setItem('notifications', 'n-1');
+
+    const partial = new MemoryStorage();
+    const originalSetItem = partial.setItem.bind(partial);
+    partial.setItem = (key: string, value: string) => {
+      if (key === 'notifications') {
+        throw Object.assign(new Error('Quota exceeded'), { name: 'QuotaExceededError' });
+      }
+      originalSetItem(key, value);
+    };
+    vi.stubGlobal('localStorage', partial);
+
+    activity.setItem('activity', 'tx-2');
+
+    expect(partial.getItem('activity')).toBe('tx-2');
+    expect(partial.getItem('notifications')).toBeNull();
+    expect(getStorageHealth().volatile).toBe(true);
+  });
+
   it('resilient storage keeps values in memory when set fails', () => {
     const storage = {
       getItem: vi.fn(() => null),

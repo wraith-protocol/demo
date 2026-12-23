@@ -223,6 +223,16 @@ export function flushVolatileMemoryToStorage(
   return true;
 }
 
+function recoverStorageAfterWrite(storage: Storage): void {
+  for (const store of memoryStores.values()) {
+    if (store.size > 0) {
+      flushVolatileMemoryToStorage(storage);
+      return;
+    }
+  }
+  markStorageHealthy();
+}
+
 export function syncStorageHealth(): StorageHealth {
   const storage = getBrowserStorage();
   if (!storage) {
@@ -264,7 +274,7 @@ export function safeLocalStorageSetItem(key: string, value: string): void {
   try {
     storage.setItem(key, value);
     memoryStore('localStorage').delete(key);
-    if (health.volatile) markStorageHealthy();
+    if (health.volatile) recoverStorageAfterWrite(storage);
   } catch (error) {
     memoryStore('localStorage').set(key, value);
     throw reportStorageFailure(error, `write ${key}`);
@@ -326,8 +336,9 @@ export function createResilientStorage(name: string): ResilientStorage {
       try {
         storage.setItem(key, value);
         if (health.volatile) {
-          // A successful write after a failure means storage is usable again.
-          markStorageHealthy();
+          // A successful write after a failure flushes the rest of the buffer before recovery.
+          memory.delete(key);
+          recoverStorageAfterWrite(storage);
         }
       } catch (error) {
         reportStorageFailure(error, `write ${key}`);
