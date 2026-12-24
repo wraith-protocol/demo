@@ -4,6 +4,9 @@ import { NOTIFICATIONS_STORAGE_KEY, createResilientStorage } from '@/lib/storage
 
 export interface NotificationEntry {
   id: string;
+  /** SHA-256 hash of the recipient's stealth meta-address. */
+  owner: string;
+  network: NotificationNetwork;
   title: string;
   body: string;
   /** epoch ms */
@@ -15,25 +18,90 @@ export interface NotificationEntry {
   asset?: string;
   /** stealth address or sender hint */
   sender?: string;
-  /** arbitrary extra data from the SW push payload */
-  data?: Record<string, unknown>;
 }
 
 interface NotificationsState {
   notifications: NotificationEntry[];
   addNotification: (n: Omit<NotificationEntry, 'read'>) => void;
-  markRead: (id: string) => void;
-  markUnread: (id: string) => void;
-  markAllRead: () => void;
-  removeNotification: (id: string) => void;
-  clearAll: () => void;
+  markRead: (id: string, identity: NotificationIdentity) => void;
+  markUnread: (id: string, identity: NotificationIdentity) => void;
+  markAllRead: (identity: NotificationIdentity) => void;
+  removeNotification: (id: string, identity: NotificationIdentity) => void;
+  clearAll: (identity: NotificationIdentity) => void;
   /** Derived: number of unread notifications */
-  unreadCount: () => number;
+  unreadCount: (identity?: NotificationIdentity | null) => number;
+  forIdentity: (identity?: NotificationIdentity | null) => NotificationEntry[];
   /**
    * Search across title, body, amount, asset, and sender fields.
    * Optionally filter by `since` (epoch ms) and `until` (epoch ms).
    */
-  search: (opts: { query?: string; since?: number; until?: number }) => NotificationEntry[];
+  search: (
+    opts: { query?: string; since?: number; until?: number },
+    identity?: NotificationIdentity | null,
+  ) => NotificationEntry[];
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function migrateNotification(value: unknown): NotificationEntry | null {
+  if (!isRecord(value)) return null;
+  const { id, owner, network, title, body, timestamp, read, amount, asset, sender } = value;
+  if (
+    typeof id !== 'string' ||
+    !/^[A-Za-z0-9._:-]{1,128}$/.test(id) ||
+    typeof owner !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(owner) ||
+    !isNotificationNetwork(network) ||
+    typeof title !== 'string' ||
+    title.length > 100 ||
+    typeof body !== 'string' ||
+    body.length > 500 ||
+    typeof timestamp !== 'number' ||
+    !Number.isFinite(timestamp) ||
+    typeof read !== 'boolean'
+  ) {
+    return null;
+  }
+  if (
+    (amount !== undefined && (typeof amount !== 'string' || amount.length > 64)) ||
+    (asset !== undefined && (typeof asset !== 'string' || asset.length > 16)) ||
+    (sender !== undefined && (typeof sender !== 'string' || sender.length > 128))
+  ) {
+    return null;
+  }
+  return {
+    id,
+    owner,
+    network,
+    title,
+    body,
+    timestamp,
+    read,
+    ...(amount !== undefined ? { amount } : {}),
+    ...(asset !== undefined ? { asset } : {}),
+    ...(sender !== undefined ? { sender } : {}),
+  };
+}
+
+export function migrateNotificationState(persistedState: unknown): {
+  notifications: NotificationEntry[];
+} {
+  if (!isRecord(persistedState) || !Array.isArray(persistedState.notifications)) {
+    return { notifications: [] };
+  }
+  return {
+    notifications: persistedState.notifications
+      .map(migrateNotification)
+      .filter((entry): entry is NotificationEntry => entry !== null),
+  };
+}
+
+function matchesIdentity(notification: NotificationEntry, identity?: NotificationIdentity | null) {
+  return (
+    !!identity && notification.owner === identity.owner && notification.network === identity.network
+  );
 }
 
 export const useNotificationsStore = create<NotificationsState>()(
@@ -43,39 +111,59 @@ export const useNotificationsStore = create<NotificationsState>()(
 
       addNotification: (n) =>
         set((state) => {
-          // Deduplicate by id
-          if (state.notifications.find((x) => x.id === n.id)) return state;
+          if (!migrateNotification({ ...n, read: false })) return state;
+          if (
+            state.notifications.find(
+              (x) => x.id === n.id && x.owner === n.owner && x.network === n.network,
+            )
+          ) {
+            return state;
+          }
           return {
             notifications: [{ ...n, read: false }, ...state.notifications],
           };
         }),
 
-      markRead: (id) =>
+      markRead: (id, identity) =>
         set((state) => ({
-          notifications: state.notifications.map((n) => (n.id === id ? { ...n, read: true } : n)),
+          notifications: state.notifications.map((n) =>
+            n.id === id && matchesIdentity(n, identity) ? { ...n, read: true } : n,
+          ),
         })),
 
-      markUnread: (id) =>
+      markUnread: (id, identity) =>
         set((state) => ({
-          notifications: state.notifications.map((n) => (n.id === id ? { ...n, read: false } : n)),
+          notifications: state.notifications.map((n) =>
+            n.id === id && matchesIdentity(n, identity) ? { ...n, read: false } : n,
+          ),
         })),
 
-      markAllRead: () =>
+      markAllRead: (identity) =>
         set((state) => ({
-          notifications: state.notifications.map((n) => ({ ...n, read: true })),
+          notifications: state.notifications.map((n) =>
+            matchesIdentity(n, identity) ? { ...n, read: true } : n,
+          ),
         })),
 
-      removeNotification: (id) =>
+      removeNotification: (id, identity) =>
         set((state) => ({
-          notifications: state.notifications.filter((n) => n.id !== id),
+          notifications: state.notifications.filter(
+            (n) => n.id !== id || !matchesIdentity(n, identity),
+          ),
         })),
 
-      clearAll: () => set({ notifications: [] }),
+      clearAll: (identity) =>
+        set((state) => ({
+          notifications: state.notifications.filter((n) => !matchesIdentity(n, identity)),
+        })),
 
-      unreadCount: () => get().notifications.filter((n) => !n.read).length,
+      forIdentity: (identity) => get().notifications.filter((n) => matchesIdentity(n, identity)),
 
-      search: ({ query, since, until }) => {
-        const { notifications } = get();
+      unreadCount: (identity) =>
+        get().notifications.filter((n) => !n.read && matchesIdentity(n, identity)).length,
+
+      search: ({ query, since, until }, identity) => {
+        const notifications = get().forIdentity(identity);
         const q = query?.toLowerCase().trim();
 
         return notifications.filter((n) => {

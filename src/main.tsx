@@ -31,6 +31,7 @@ import { SplitTemplatesProvider } from '@/store/splitTemplatesStore';
 import { NameHistoryProvider } from '@/store/nameHistoryStore';
 import { wagmiConfig } from '@/config';
 import { App } from './App';
+import { NotificationMessageBridge } from '@/components/NotificationMessageBridge';
 import '@rainbow-me/rainbowkit/styles.css';
 import '@solana/wallet-adapter-react-ui/styles.css';
 import './index.css';
@@ -81,7 +82,10 @@ function Providers({ children }: { children: React.ReactNode }) {
                           <NameHistoryProvider>
                             <SplitTemplatesProvider>
                               <StealthKeysProvider>
-                                <ScanStrategyProvider>{children}</ScanStrategyProvider>
+                                <ScanStrategyProvider>
+                                  <NotificationMessageBridge />
+                                  {children}
+                                </ScanStrategyProvider>
                               </StealthKeysProvider>
                             </SplitTemplatesProvider>
                           </NameHistoryProvider>

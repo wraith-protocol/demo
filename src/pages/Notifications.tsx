@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react';
 import { useNotificationsStore, type NotificationEntry } from '@/stores/notificationsStore';
+import { useActiveNotificationIdentity } from '@/hooks/useActiveNotificationIdentity';
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 
@@ -127,23 +128,40 @@ function NotificationRow({
 // ─── page ───────────────────────────────────────────────────────────────────
 
 export default function Notifications() {
-  const { notifications, markRead, markUnread, markAllRead, removeNotification, clearAll, search } =
-    useNotificationsStore();
+  const {
+    notifications: allNotifications,
+    markRead,
+    markUnread,
+    markAllRead,
+    removeNotification,
+    clearAll,
+    search,
+  } = useNotificationsStore();
+  const identity = useActiveNotificationIdentity();
 
   const [query, setQuery] = useState('');
   const [sinceDate, setSinceDate] = useState('');
   const [untilDate, setUntilDate] = useState('');
   const [showUnreadOnly, setShowUnreadOnly] = useState(false);
 
+  const notifications = useMemo(
+    () =>
+      identity
+        ? allNotifications.filter(
+            (n) => n.owner === identity.owner && n.network === identity.network,
+          )
+        : [],
+    [allNotifications, identity],
+  );
   const unreadCount = useMemo(() => notifications.filter((n) => !n.read).length, [notifications]);
 
   const filtered = useMemo(() => {
     const since = sinceDate ? dateInputToStartOfDay(sinceDate) : undefined;
     const until = untilDate ? dateInputToEndOfDay(untilDate) : undefined;
-    const results = search({ query: query || undefined, since, until });
+    const results = search({ query: query || undefined, since, until }, identity);
     if (showUnreadOnly) return results.filter((n) => !n.read);
     return results;
-  }, [search, query, sinceDate, untilDate, showUnreadOnly, notifications]);
+  }, [search, query, sinceDate, untilDate, showUnreadOnly, notifications, identity]);
 
   const today = toDateInputValue(Date.now());
 
@@ -166,7 +184,7 @@ export default function Notifications() {
           <div className="flex gap-3">
             {unreadCount > 0 && (
               <button
-                onClick={() => markAllRead()}
+                onClick={() => identity && markAllRead(identity)}
                 className="font-mono text-[10px] uppercase tracking-widest text-outline transition-colors hover:text-on-surface-variant"
               >
                 Mark all read
@@ -174,7 +192,7 @@ export default function Notifications() {
             )}
             {notifications.length > 0 && (
               <button
-                onClick={() => clearAll()}
+                onClick={() => identity && clearAll(identity)}
                 className="font-mono text-[10px] uppercase tracking-widest text-outline transition-colors hover:text-error"
               >
                 Clear all
@@ -264,7 +282,9 @@ export default function Notifications() {
 
         {notifications.length === 0 && (
           <p className="font-body text-sm text-on-surface-variant">
-            No notifications yet. Stealth payment alerts from the service worker will appear here.
+            {identity
+              ? 'No notifications yet. Stealth payment alerts from the service worker will appear here.'
+              : 'Derive stealth keys for this network to view its notification history.'}
           </p>
         )}
 
@@ -279,9 +299,9 @@ export default function Notifications() {
             <NotificationRow
               key={n.id}
               n={n}
-              onMarkRead={markRead}
-              onMarkUnread={markUnread}
-              onRemove={removeNotification}
+              onMarkRead={(id) => identity && markRead(id, identity)}
+              onMarkUnread={(id) => identity && markUnread(id, identity)}
+              onRemove={(id) => identity && removeNotification(id, identity)}
             />
           ))}
         </div>
