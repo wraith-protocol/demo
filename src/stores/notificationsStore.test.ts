@@ -42,13 +42,19 @@ describe('notificationsStore storage resilience', () => {
 
     useNotificationsStore.getState().addNotification({
       id: 'n1',
+      owner: 'a'.repeat(64),
+      network: 'stellar-testnet',
       title: 'Payment received',
       body: '1 XLM',
       timestamp: Date.now(),
     });
 
     expect(useNotificationsStore.getState().notifications).toHaveLength(1);
-    expect(useNotificationsStore.getState().unreadCount()).toBe(1);
+    expect(
+      useNotificationsStore
+        .getState()
+        .unreadCount({ owner: 'a'.repeat(64), network: 'stellar-testnet' }),
+    ).toBe(1);
     expect(getStorageHealth().volatile).toBe(true);
   });
 });

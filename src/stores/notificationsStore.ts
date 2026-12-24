@@ -1,6 +1,11 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { NOTIFICATIONS_STORAGE_KEY, createResilientStorage } from '@/lib/storageResilience';
+import {
+  NotificationIdentity,
+  NotificationNetwork,
+  isNotificationNetwork,
+} from '@/lib/notificationIdentity';
 
 export interface NotificationEntry {
   id: string;
