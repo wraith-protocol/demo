@@ -15,6 +15,7 @@ export interface StellarReceiveViewProps {
   metaAddress: string | null;
   vaultPanel?: ReactNode;
   registered: boolean;
+  registrationAvailable?: boolean;
   isRegistering: boolean;
   regHash: string | null;
   isScanning: boolean;
@@ -60,6 +61,7 @@ export function StellarReceiveView({
   metaAddress,
   vaultPanel,
   registered,
+  registrationAvailable = true,
   isRegistering,
   regHash,
   isScanning,
@@ -194,7 +196,15 @@ export function StellarReceiveView({
             <span className="font-mono text-[10px] uppercase tracking-widest text-outline">
               On-Chain Registration
             </span>
-            {registered ? (
+            {!registrationAvailable ? (
+              <div className="mt-3 flex items-center gap-2">
+                <span className="inline-block h-1.5 w-1.5 bg-outline"></span>
+                <span className="font-mono text-xs text-on-surface-variant">
+                  Registration unavailable: the stealth registry contract has no canonical
+                  deployment on this network.
+                </span>
+              </div>
+            ) : registered ? (
               <div className="mt-3 flex items-center gap-2">
                 <span className="inline-block h-1.5 w-1.5 bg-tertiary"></span>
                 <span className="font-mono text-xs text-on-surface-variant">

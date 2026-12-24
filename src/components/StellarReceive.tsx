@@ -24,7 +24,7 @@ import { QRCodeModal } from '@/components/QRCodeModal';
 import { useStealthKeys } from '@/context/StealthKeysContext';
 import { useStellarWallet } from '@/context/StellarWalletContext';
 import { STELLAR_NETWORK } from '@/config';
-import { getStellarContractId } from '@/lib/stellar/deployments';
+import { tryGetStellarContractId } from '@/lib/stellar/deployments';
 import { getSorobanServer } from '@/lib/stellar/sorobanClient';
 import { withRetry, RetryExhaustedError } from '@/lib/stellar/retry';
 import { useActivityStore } from '@/stores/activityStore';
@@ -146,6 +146,7 @@ export function StellarReceive() {
   const [isRegSuccess, setIsRegSuccess] = useState(false);
   const [regHash, setRegHash] = useState<string | null>(null);
   const [isAlreadyRegistered, setIsAlreadyRegistered] = useState(false);
+  const registryContractId = tryGetStellarContractId('registry');
   const [searchQuery, setSearchQuery] = useState('');
   const [knownBalances, setKnownBalances] = useState<Record<string, string>>({});
   const [visibleCount, setVisibleCount] = useState(25);
@@ -262,7 +263,7 @@ export function StellarReceive() {
 
   // Check if already registered on-chain
   useEffect(() => {
-    if (!address) return;
+    if (!address || !registryContractId) return;
 
     (async () => {
       try {
@@ -278,7 +279,7 @@ export function StellarReceive() {
           accountResponse.sequenceNumber(),
         );
 
-        const contract = new Contract(getStellarContractId('registry'));
+        const contract = new Contract(registryContractId);
         const tx = new TransactionBuilder(sourceAccount, { fee: '100', networkPassphrase })
           .addOperation(
             contract.call(
@@ -303,7 +304,7 @@ export function StellarReceive() {
         // Not registered or contract not available
       }
     })();
-  }, [address]);
+  }, [address, registryContractId]);
 
   const registered = isAlreadyRegistered || isRegSuccess;
 
@@ -423,6 +424,13 @@ export function StellarReceive() {
       return;
     }
 
+    if (!registryContractId) {
+      setError(
+        `On-chain registration is unavailable on ${STELLAR_NETWORK.name}: the stealth registry contract has no canonical deployment there.`,
+      );
+      return;
+    }
+
     setIsRegistering(true);
     setError('');
     setRetryStatus('');
@@ -441,7 +449,7 @@ export function StellarReceive() {
         accountResponse.sequenceNumber(),
       );
 
-      const contract = new Contract(getStellarContractId('registry'));
+      const contract = new Contract(registryContractId);
       const metaAddressBytes = new Uint8Array(64);
       metaAddressBytes.set(stellarKeys.spendingPubKey, 0);
       metaAddressBytes.set(stellarKeys.viewingPubKey, 32);
@@ -648,6 +656,7 @@ export function StellarReceive() {
         onShowQR={() => setShowQRModal(true)}
         vaultPanel={vaultPanel}
         registered={registered}
+        registrationAvailable={Boolean(registryContractId)}
         isRegistering={isRegistering}
         regHash={regHash}
         isScanning={isScanning}
