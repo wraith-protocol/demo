@@ -39,7 +39,6 @@ import {
   emptyStellarSendSimulation,
   simulateStellarSendAnnouncement,
 } from '@/lib/stellarSimulation';
-import { STELLAR_ANNOUNCER_CONTRACT } from '@/lib/stellar/constants';
 import {
   assertStellarTransactionIntent,
   buildStellarSendIntent,
@@ -69,8 +68,6 @@ import {
   validateAmount,
   validateMetaAddress,
 } from '@/lib/stellar/sendTransactionBuilder';
-
-const ANNOUNCER_CONTRACT = STELLAR_ANNOUNCER_CONTRACT;
 
 type HorizonBalance = {
   asset_type: string;
@@ -741,7 +738,7 @@ export function StellarSend() {
           : currentAssetInfo.isNative
             ? 'createAccount'
             : 'payment',
-        announcerContract: ANNOUNCER_CONTRACT,
+        announcerContract: getStellarContractId('announcer'),
         schemeId: String(SCHEME_ID),
         ephemeralPubKey: Buffer.from(result.ephemeralPubKey).toString('hex'),
         viewTag: result.viewTag,

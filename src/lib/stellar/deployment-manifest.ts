@@ -1,22 +1,24 @@
 /**
- * Canonical record of the deployed Wraith Soroban contracts, keyed by Stellar
- * network.
+ * Demo Stellar deployment IDs.
  *
- * The values here mirror the deploy output of `wraith-protocol/contracts`
- * (`stellar/stealth-announcer`, `stellar/stealth-registry`,
- * `stellar/wraith-names`). This is the only place a deployed contract ID is
- * written down: the send page, the receive page, the simulation helper, the
- * scanner worker and the service worker all resolve it through
- * `./deployments.ts`, which validates the value and fails closed when the
- * selected network has no deployment for a required contract. Redeploying a
- * contract means editing this table and nothing else.
+ * Canonical source of truth: wraith-protocol/contracts deployments/manifest.json.
+ * This repo pins a reviewed snapshot at `./canonical-manifest.pinned.json`
+ * (the canonical revision that records the verified `stellar-testnet`
+ * deployments). `pnpm check:stellar-manifest` fails CI when this table
+ * disagrees with the pinned canonical Stellar records, and fails when this
+ * table contains an ID that has no canonical record.
  *
- * A contract with no deployment on a network is left out rather than given a
- * placeholder, so callers fail loudly instead of pointing at a contract that
- * does not exist. `deployments.test.ts` cross-checks these IDs against the
- * Stellar SDK's own address validation. The names contract has no verified
- * testnet deployment yet, so it is configured through
- * `VITE_WRAITH_NAMES_CONTRACT_ID`.
+ * The pinned snapshot records `stealth-announcer` and `wraith-names` on
+ * `stellar-testnet`. `stealth-registry` is listed as undeployed there, so it
+ * is omitted here: callers fail closed for that contract until a reviewed
+ * canonical record exists.
+ *
+ * Rules:
+ * - Update this table only together with the pinned canonical snapshot.
+ * - Omit contracts with no verified canonical deployment on a network so
+ *   callers fail closed instead of using a stale/fallback ID.
+ * - `VITE_STELLAR_*_CONTRACT_ID` overrides are explicit, narrow, and validated
+ *   by `deployments.ts`; blank overrides are ignored.
  */
 
 /** Stellar networks this app knows how to talk to. */
@@ -32,7 +34,7 @@ export const STELLAR_DEPLOYMENT_MANIFEST: Readonly<
 > = {
   testnet: {
     announcer: 'CCJLJ2QRBJAAKIG6ELNQVXLLWMKKWVN5O2FKWUETHZGMPAD4MHK7WVWL',
-    registry: 'CC2LAUCXYOPJ4DV4CYXNXYAXRDVOTMAWFF76W4WFD5OVQBD6TN4PYYJ5',
+    names: 'CDEMB3MAE62ZOCCKZPTYSXR5CS5WVENPOU5MDVK4PNKTZXFVDC74AFBV',
   },
   futurenet: {},
   public: {},

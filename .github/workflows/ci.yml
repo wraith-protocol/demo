@@ -34,6 +34,11 @@ jobs:
       - run: pnpm format:check
       - run: pnpm build
 
+      # Fails when the demo's Stellar deployment IDs drift from the pinned
+      # canonical manifest revision. Update the pinned snapshot and manifest
+      # together only after reviewing the canonical contracts deployment.
+      - run: pnpm check:stellar-manifest
+
       # Fails when the initial load, the Stellar scanner worker, or any
       # lazy-loaded route/chain chunk grows past its budget. See
       # scripts/bundle-budget-gate.mjs for what each budget covers and why.
@@ -325,10 +330,13 @@ jobs:
           pnpm --version
 
       - run: pnpm install --frozen-lockfile
-      - name: Build with deterministic names contract fixture
+      - name: Build with deterministic stealth-registry fixture
         run: pnpm build
         env:
-          VITE_WRAITH_NAMES_CONTRACT_ID: CCJLJ2QRBJAAKIG6ELNQVXLLWMKKWVN5O2FKWUETHZGMPAD4MHK7WVWL
+          # Test-only fixture ID for stealth-registry, which the pinned canonical
+          # Stellar record marks undeployed on testnet. Announcer and names come
+          # from the pinned canonical manifest record.
+          VITE_STELLAR_REGISTRY_CONTRACT_ID: CC2LAUCXYOPJ4DV4CYXNXYAXRDVOTMAWFF76W4WFD5OVQBD6TN4PYYJ5
 
       - name: Run visual regression tests
         run: pnpm test:visual

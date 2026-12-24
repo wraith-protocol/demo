@@ -82,9 +82,11 @@ pnpm test:visual:docker:update
 ```
 
 Both commands build the app and run all three visual viewport projects inside
-the pinned Linux image. The test-only `VITE_WRAITH_NAMES_CONTRACT_ID` points to
-a valid Stellar contract ID; all auction RPC calls remain intercepted. Commit
-only `*-linux.png` baselines. Do not generate or commit Windows snapshots.
+the pinned Linux image. The test-only `VITE_STELLAR_REGISTRY_CONTRACT_ID`
+points to the fixture Stellar registry contract ID (the pinned canonical
+record marks stealth-registry undeployed on testnet); all auction RPC calls
+remain intercepted. Commit only `*-linux.png` baselines. Do not generate or
+commit Windows snapshots.
 
 Run one visual spec in the same container while developing:
 
