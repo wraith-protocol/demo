@@ -18,6 +18,7 @@ import {
 
 const ANNOUNCER_TESTNET = 'CCJLJ2QRBJAAKIG6ELNQVXLLWMKKWVN5O2FKWUETHZGMPAD4MHK7WVWL';
 const REGISTRY_TESTNET = 'CC2LAUCXYOPJ4DV4CYXNXYAXRDVOTMAWFF76W4WFD5OVQBD6TN4PYYJ5';
+const NAMES_TESTNET = 'CDEMB3MAE62ZOCCKZPTYSXR5CS5WVENPOU5MDVK4PNKTZXFVDC74AFBV';
 
 const SCRIPT_PATH = new URL(
   '../../../scripts/check-stellar-deployment-manifest.mjs',
@@ -82,6 +83,9 @@ function withStellarRecord(
   contracts: Array<{ name: string; id: string }>,
 ): typeof pinned {
   const mutated = structuredClone(base) as any;
+  mutated.manifest.deployments = mutated.manifest.deployments.filter(
+    (dep: any) => !(dep.chain === 'stellar' && dep.network === 'stellar-testnet'),
+  );
   mutated.manifest.deployments.push({
     chain: 'stellar',
     network: 'stellar-testnet',
@@ -165,12 +169,20 @@ describe('Stellar deployment manifest', () => {
     expect(pinned.source.manifestSha).toBe(expectedSha);
   });
 
-  it('fails closed while the pinned canonical manifest has no Stellar records', () => {
+  it('pins the canonical stellar-testnet records that back the default table', () => {
     const canonical = canonicalStellarTable(pinned.manifest);
-    if (canonical.testnet.announcer) return;
-    expect(() => getStellarContractId('announcer', 'testnet')).toThrow(/not deployed/);
+    expect(canonical.testnet.announcer).toBe(ANNOUNCER_TESTNET);
+    expect(canonical.testnet.names).toBe(NAMES_TESTNET);
+    expect(canonical.testnet.registry).toBeUndefined();
+  });
+
+  it('resolves the default testnet contracts from the pinned canonical record', () => {
+    expect(getStellarContractId('announcer', 'testnet')).toBe(ANNOUNCER_TESTNET);
+    expect(getStellarContractId('names', 'testnet')).toBe(NAMES_TESTNET);
+  });
+
+  it('fails closed for a contract the pinned canonical record marks undeployed', () => {
     expect(() => getStellarContractId('registry', 'testnet')).toThrow(/not deployed/);
-    expect(() => getStellarContractId('names', 'testnet')).toThrow(/not deployed/);
   });
 
   it('only lists contract addresses the SDK accepts', () => {
@@ -198,17 +210,17 @@ describe('Stellar deployment manifest', () => {
   });
 
   it('rejects an independently authored Stellar ID when canonical has no record', () => {
-    const demo = demoManifestSource({ testnet: { announcer: ANNOUNCER_TESTNET } });
+    const demo = demoManifestSource({ testnet: { registry: REGISTRY_TESTNET } });
     const result = runManifestCheck(pinned, demo);
     expect(result.ok).toBe(false);
     expect(result.output).toMatch(/independently authored|no canonical Stellar record/);
-    expect(result.output).toContain('testnet.announcer');
+    expect(result.output).toContain('testnet.registry');
   });
 
   it('rejects an inline independently authored Stellar ID when canonical has no record', () => {
     const demo = [
       'export const STELLAR_DEPLOYMENT_MANIFEST = {',
-      `  testnet: { announcer: '${ANNOUNCER_TESTNET}' },`,
+      `  testnet: { announcer: '${ANNOUNCER_TESTNET}', registry: '${REGISTRY_TESTNET}' },`,
       '  futurenet: {},',
       '  public: {},',
       '};',
@@ -217,7 +229,7 @@ describe('Stellar deployment manifest', () => {
     const result = runManifestCheck(pinned, demo);
     expect(result.ok).toBe(false);
     expect(result.output).toMatch(/independently authored|no canonical Stellar record/);
-    expect(result.output).toContain('testnet.announcer');
+    expect(result.output).toContain('testnet.registry');
   });
 
   it('fails when a canonical Stellar ID changes for each supported contract', () => {
@@ -364,17 +376,11 @@ describe('getStellarContractId fail-closed paths', () => {
   });
 
   it('ignores a blank override so a mis-set env var cannot disable the record', () => {
-    const expected = canonicalStellarTable(pinned.manifest).testnet.announcer;
     vi.stubEnv('VITE_STELLAR_ANNOUNCER_CONTRACT_ID', '   ');
-    if (expected) {
-      expect(getStellarContractId('announcer', 'testnet')).toBe(expected);
-    } else {
-      expect(() => getStellarContractId('announcer', 'testnet')).toThrow(/not deployed/);
-    }
+    expect(getStellarContractId('announcer', 'testnet')).toBe(ANNOUNCER_TESTNET);
   });
 
   it('uses the same resolved deployment record across main-thread and worker consumers', async () => {
-    vi.stubEnv('VITE_STELLAR_ANNOUNCER_CONTRACT_ID', ANNOUNCER_TESTNET);
     const expectedAnnouncer = getStellarContractId('announcer', 'testnet');
     const fetchSpy = vi.fn().mockResolvedValue({
       ok: true,

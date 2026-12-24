@@ -2,15 +2,16 @@
  * Demo Stellar deployment IDs.
  *
  * Canonical source of truth: wraith-protocol/contracts deployments/manifest.json.
- * This repo pins a reviewed snapshot at `./canonical-manifest.pinned.json`.
- * `pnpm check:stellar-manifest` fails CI when this table disagrees with the
- * pinned canonical Stellar records, and fails when this table contains an ID
- * that has no canonical record (independently authored IDs are rejected).
+ * This repo pins a reviewed snapshot at `./canonical-manifest.pinned.json`
+ * (the canonical revision that records the verified `stellar-testnet`
+ * deployments). `pnpm check:stellar-manifest` fails CI when this table
+ * disagrees with the pinned canonical Stellar records, and fails when this
+ * table contains an ID that has no canonical record.
  *
- * The pinned canonical manifest currently contains no `chain: stellar`
- * deployment record. This table is therefore intentionally empty: all callers
- * fail closed until a reviewed canonical Stellar record is pinned and this
- * table is updated in the same change.
+ * The pinned snapshot records `stealth-announcer` and `wraith-names` on
+ * `stellar-testnet`. `stealth-registry` is listed as undeployed there, so it
+ * is omitted here: callers fail closed for that contract until a reviewed
+ * canonical record exists.
  *
  * Rules:
  * - Update this table only together with the pinned canonical snapshot.
@@ -31,7 +32,10 @@ export type StellarContractDeployments = Readonly<Partial<Record<StellarContract
 export const STELLAR_DEPLOYMENT_MANIFEST: Readonly<
   Record<StellarNetworkName, StellarContractDeployments>
 > = {
-  testnet: {},
+  testnet: {
+    announcer: 'CCJLJ2QRBJAAKIG6ELNQVXLLWMKKWVN5O2FKWUETHZGMPAD4MHK7WVWL',
+    names: 'CDEMB3MAE62ZOCCKZPTYSXR5CS5WVENPOU5MDVK4PNKTZXFVDC74AFBV',
+  },
   futurenet: {},
   public: {},
 };

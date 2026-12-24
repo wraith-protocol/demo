@@ -1,11 +1,11 @@
 {
   "source": {
     "repo": "wraith-protocol/contracts",
-    "ref": "develop",
+    "ref": "feat/stellar-deployment-manifest",
     "path": "deployments/manifest.json",
-    "commit": "c5d4f1a7188bf70a8f1fb559ad9f0c4061462125",
-    "manifestSha": "38c716901996f8a79ad4fde5e0ea54a8f9eec9c59d72c60b5a2d001b8869af12",
-    "canonicalUrl": "https://raw.githubusercontent.com/wraith-protocol/contracts/c5d4f1a7188bf70a8f1fb559ad9f0c4061462125/deployments/manifest.json"
+    "commit": "9b594cb9c0580391214163757735b491e32c4c96",
+    "manifestSha": "dae7d554bac5dd774a21195c16618743a528727a13abe136aaec696b03f3c064",
+    "canonicalUrl": "https://raw.githubusercontent.com/wraith-protocol/contracts/9b594cb9c0580391214163757735b491e32c4c96/deployments/manifest.json"
   },
   "manifest": {
     "$schema": "./schema/v1.json",
@@ -79,6 +79,71 @@
           {
             "name": "WraithWithdrawer",
             "reason": "Not deployed on horizen-testnet yet; the README lists its address as TBD."
+          }
+        ]
+      },
+      {
+        "chain": "stellar",
+        "network": "stellar-testnet",
+        "networkId": "Test SDF Network ; September 2015",
+        "rpcUrl": "https://soroban-testnet.stellar.org",
+        "recordedBy": "chain-query",
+        "contracts": [
+          {
+            "name": "stealth-announcer",
+            "id": "CCJLJ2QRBJAAKIG6ELNQVXLLWMKKWVN5O2FKWUETHZGMPAD4MHK7WVWL",
+            "version": null,
+            "sourceCommit": null,
+            "provenance": {
+              "status": "unverifiable",
+              "reason": "Historical record reconstructed from chain state (deployed 2026-04-11, predating the initial repository commit); no source commit has been shown to reproduce the artifact hash."
+            },
+            "artifactHash": {
+              "algorithm": "sha256",
+              "value": "0x7ef72be0b50f6b25ddd935aa0c0abcf18af28754a2e16fb5b40dcf9a4b497fc8"
+            },
+            "deployment": {
+              "height": 1977426,
+              "txHash": "0fe756baf48597c50604f2af15f7b1434aadec549dbf1b3ae74578999b2e65f7",
+              "deployer": "GAZ5FCGQJTSEQJVDZG5G5L43X72BWGYKWBVPSJWUYNLV2PIJU7VWHYNA",
+              "timestamp": "2026-04-11T07:03:03Z"
+            },
+            "stellar": {
+              "upgradeAuthority": null
+            }
+          },
+          {
+            "name": "wraith-names",
+            "id": "CDEMB3MAE62ZOCCKZPTYSXR5CS5WVENPOU5MDVK4PNKTZXFVDC74AFBV",
+            "version": null,
+            "sourceCommit": null,
+            "provenance": {
+              "status": "unverifiable",
+              "reason": "Historical record reconstructed from chain state (deployed 2026-04-11, predating the initial repository commit); no source commit has been shown to reproduce the artifact hash."
+            },
+            "artifactHash": {
+              "algorithm": "sha256",
+              "value": "0xd850b75b39eacadfb576d18b238080266d22265d6161dc903d38f83cd33233eb"
+            },
+            "deployment": {
+              "height": 1978203,
+              "txHash": "16eb64a9976ff90cfa67b9f692159457802135430d07c50f454508c48e32acf5",
+              "deployer": "GAZ5FCGQJTSEQJVDZG5G5L43X72BWGYKWBVPSJWUYNLV2PIJU7VWHYNA",
+              "timestamp": "2026-04-11T08:07:54Z"
+            },
+            "stellar": {
+              "upgradeAuthority": null
+            }
+          }
+        ],
+        "undeployed": [
+          {
+            "name": "stealth-registry",
+            "reason": "Not deployed on stellar-testnet yet; neither the SDK nor docs expose a testnet contract ID."
+          },
+          {
+            "name": "stealth-sender",
+            "reason": "Not deployed on stellar-testnet yet; neither the SDK nor docs expose a testnet contract ID."
           }
         ]
       },
