@@ -13,7 +13,24 @@ vi.mock('./activityStore', () => ({
 }));
 
 import { MAX_OFFLINE_QUEUE_ITEMS } from '../lib/offlineQueue';
+import { clearVolatileMemory, markStorageHealthy } from '../lib/storageResilience';
 import { useOfflineQueueStore } from './offlineQueueStore';
+
+class MemoryStorage {
+  private values = new Map<string, string>();
+  getItem(key: string) {
+    return this.values.has(key) ? this.values.get(key)! : null;
+  }
+  setItem(key: string, value: string) {
+    this.values.set(key, value);
+  }
+  removeItem(key: string) {
+    this.values.delete(key);
+  }
+  clear() {
+    this.values.clear();
+  }
+}
 
 function resetStore() {
   useOfflineQueueStore.setState({
@@ -26,6 +43,10 @@ function resetStore() {
 
 describe('offlineQueueStore cap boundary', () => {
   beforeEach(() => {
+    clearVolatileMemory();
+    markStorageHealthy();
+    vi.unstubAllGlobals();
+    vi.stubGlobal('localStorage', new MemoryStorage());
     resetStore();
   });
 
@@ -78,5 +99,43 @@ describe('offlineQueueStore cap boundary', () => {
     });
     expect(accepted).not.toBeNull();
     expect(useOfflineQueueStore.getState().entries).toHaveLength(MAX_OFFLINE_QUEUE_ITEMS);
+  });
+
+  it('does not report a pending payment as persisted when storage write fails', () => {
+    const storage = new MemoryStorage();
+    const originalSet = storage.setItem.bind(storage);
+    storage.setItem = (key: string, value: string) => {
+      if (key === 'wraith-offline-queue') {
+        throw Object.assign(new Error('QuotaExceededError'), { name: 'QuotaExceededError' });
+      }
+      return originalSet(key, value);
+    };
+    vi.stubGlobal('localStorage', storage);
+    resetStore();
+
+    const queued = useOfflineQueueStore.getState().enqueuePaymentIntent({
+      chain: 'stellar',
+      recipient: 'st:xlm:test-fail',
+      amount: '10',
+      source: 'form',
+    });
+
+    expect(queued).toBeNull();
+    expect(useOfflineQueueStore.getState().entries).toHaveLength(0);
+  });
+
+  it('does not enqueue when storage is unavailable', () => {
+    vi.stubGlobal('localStorage', undefined);
+    resetStore();
+
+    const queued = useOfflineQueueStore.getState().enqueuePaymentIntent({
+      chain: 'stellar',
+      recipient: 'st:xlm:test-disabled',
+      amount: '10',
+      source: 'form',
+    });
+
+    expect(queued).toBeNull();
+    expect(useOfflineQueueStore.getState().entries).toHaveLength(0);
   });
 });

@@ -21,6 +21,7 @@ import {
   SCHEME_ID,
 } from '@wraith-protocol/sdk/chains/stellar';
 import { useTranslation } from 'react-i18next';
+import { isVolatileStorageMode } from '@/lib/storageResilience';
 import { useStellarWallet } from '@/context/StellarWalletContext';
 import { useContacts } from '@/store/contactsStore';
 import { useNameHistory } from '@/store/nameHistoryStore';
@@ -187,7 +188,9 @@ export function StellarSend() {
         });
         if (!queued) {
           setScannerError(
-            'Offline queue is full — reconnect or discard queued items to save new scans.',
+            isVolatileStorageMode()
+              ? 'Browser storage is unavailable, so this scan could not be safely persisted. You can still review it now, but it will not survive reload.'
+              : 'Offline queue is full — reconnect or discard queued items to save new scans.',
           );
         }
       }
@@ -633,8 +636,11 @@ export function StellarSend() {
         source: paramTo ? 'payment-link' : 'form',
       });
       if (!queued) {
-        // Queue full of actionable work: say so instead of dropping the intent.
-        setError('Offline queue is full — reconnect or discard queued items, then try again.');
+        setError(
+          isVolatileStorageMode()
+            ? 'Browser storage is unavailable, so this pending payment could not be safely persisted. Reconnect storage or retry when persistence is available.'
+            : 'Offline queue is full — reconnect or discard queued items, then try again.',
+        );
         return;
       }
       setError('');
