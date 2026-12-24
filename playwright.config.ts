@@ -42,11 +42,11 @@ const startPwaUpdateServer =
     requestedProjects.length === 0 ||
     requestedProjects.some((project) => project.includes('pwa')));
 
-// Explicit test-only override for the stealth-registry fixture ID used by
-// e2e/fixtures.ts. The pinned canonical Stellar record lists stealth-registry
-// as undeployed on testnet, so the app fails closed for it by default and the
-// E2E dev server opts in to the fixture ID. Announcer and names resolve from
-// the pinned canonical manifest record, so they need no override.
+// Explicit test-only override for the stealth-registry fixture ID used by the
+// deterministic Stellar E2E flows. The pinned canonical Stellar record lists
+// stealth-registry as undeployed on testnet, so the app fails closed for it by
+// default and the E2E dev server opts in to the fixture ID. Announcer and names
+// resolve from the pinned canonical manifest record, so they need no override.
 const stellarTestEnv = {
   VITE_STELLAR_REGISTRY_CONTRACT_ID: 'CC2LAUCXYOPJ4DV4CYXNXYAXRDVOTMAWFF76W4WFD5OVQBD6TN4PYYJ5',
 };

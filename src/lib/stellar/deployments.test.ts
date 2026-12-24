@@ -232,6 +232,25 @@ describe('Stellar deployment manifest', () => {
     expect(result.output).toContain('testnet.registry');
   });
 
+  it('ignores decoy tables and comments outside the exported manifest', () => {
+    const demo = [
+      `const decoy = { testnet: { registry: '${REGISTRY_TESTNET}' } };`,
+      `// testnet: { registry: '${REGISTRY_TESTNET}' }`,
+      'export const STELLAR_DEPLOYMENT_MANIFEST = {',
+      '  testnet: {',
+      `    // announcer: '${REGISTRY_TESTNET}'`,
+      `    announcer: '${ANNOUNCER_TESTNET}',`,
+      `    names: '${NAMES_TESTNET}',`,
+      '  },',
+      '  futurenet: {},',
+      '  public: {},',
+      '};',
+      '',
+    ].join('\n');
+    const result = runManifestCheck(pinned, demo);
+    expect(result.ok, result.output).toBe(true);
+  });
+
   it('fails when a canonical Stellar ID changes for each supported contract', () => {
     const originalId = contractIdForSeed(7);
     const changedId = contractIdForSeed(9);

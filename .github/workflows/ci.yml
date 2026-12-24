@@ -330,7 +330,7 @@ jobs:
           pnpm --version
 
       - run: pnpm install --frozen-lockfile
-      - name: Build with deterministic names contract fixture
+      - name: Build with deterministic stealth-registry fixture
         run: pnpm build
         env:
           # Test-only fixture ID for stealth-registry, which the pinned canonical

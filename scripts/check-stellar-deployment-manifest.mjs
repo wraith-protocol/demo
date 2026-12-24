@@ -86,12 +86,37 @@ function isStellarContractId(value) {
 function parseDemoManifest(source) {
   // Keep this parser narrow and deterministic: the manifest file is a static
   // literal table. We intentionally avoid executing TS.
+  const marker = 'export const STELLAR_DEPLOYMENT_MANIFEST';
+  const start = source.indexOf(marker);
+  if (start < 0) {
+    throw new Error('deployment-manifest.ts does not export STELLAR_DEPLOYMENT_MANIFEST.');
+  }
+  const declaration = source
+    .slice(start)
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/[^\n]*/g, '');
+  const equals = declaration.indexOf('=');
+  const open = equals < 0 ? -1 : declaration.indexOf('{', equals);
+  let depth = 0;
+  let end = -1;
+  for (let index = open; open >= 0 && index < declaration.length; index += 1) {
+    if (declaration[index] === '{') depth += 1;
+    if (declaration[index] === '}' && --depth === 0) {
+      end = index;
+      break;
+    }
+  }
+  if (open < 0 || end < 0) {
+    throw new Error('Could not read the STELLAR_DEPLOYMENT_MANIFEST object literal.');
+  }
+  const table = declaration.slice(open, end + 1);
+
   const networks = ['testnet', 'futurenet', 'public'];
   const out = {};
   for (const network of networks) {
     // Match both inline (`testnet: { announcer: '...' }`) and multiline blocks,
     // so a formatted one-line entry cannot bypass the fail-closed check.
-    const block = source.match(new RegExp(`\\b${network}\\s*:\\s*\\{([^}]*)\\}`));
+    const block = table.match(new RegExp(`\\b${network}\\s*:\\s*\\{([^}]*)\\}`));
     out[network] = {};
     if (!block) continue;
     for (const contract of ['announcer', 'registry', 'names']) {
