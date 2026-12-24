@@ -1,13 +1,19 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useNotificationsStore } from '@/stores/notificationsStore';
-import {
-  subscribeToRelay,
-  unsubscribeFromRelay,
-  testRelayConnectivity,
-  DEFAULT_RELAY_URL,
-} from '@/lib/pushRelay';
+import { testRelayConnectivity, DEFAULT_RELAY_URL } from '@/lib/pushRelay';
 import { validateWorkerMessage, mainThreadRequestTracker } from '@/lib/workerProtocol';
 import { getAppServiceWorkerRegistration } from '@/lib/swRegistration';
+import {
+  hashNotificationOwner,
+  isNotificationIdentity,
+  STELLAR_NOTIFICATION_NETWORK,
+  type NotificationIdentity,
+} from '@/lib/notificationIdentity';
+import {
+  replaceNotificationRelaySubscription,
+  type RelayTarget,
+} from '@/lib/notificationRelayLifecycle';
+import { useActiveNotificationIdentity } from '@/hooks/useActiveNotificationIdentity';
+import { subscribeToRelayForIdentity, unsubscribeFromRelayForIdentity } from '@/lib/pushRelay';
 
 export interface WebPushState {
   supported: boolean;
@@ -30,6 +36,96 @@ export interface UseNotificationSWReturn {
 
 const STORAGE_KEY_RELAY_URL = 'wraith:push-relay-url';
 const STORAGE_KEY_SUBSCRIBED = 'wraith:push-subscribed';
+const STORAGE_KEY_RELAY_IDENTITY = 'wraith:push-relay-identity';
+
+let relayTransitionQueue: Promise<void> = Promise.resolve();
+let relayHookInstances = 0;
+let activeRegistration: ServiceWorkerRegistration | null = null;
+
+function readStoredRelayTarget(): RelayTarget | null {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY_RELAY_IDENTITY) || 'null');
+    if (
+      stored &&
+      typeof stored === 'object' &&
+      isNotificationIdentity(stored) &&
+      'relayUrl' in stored &&
+      typeof stored.relayUrl === 'string'
+    ) {
+      return {
+        owner: stored.owner,
+        network: stored.network,
+        relayUrl: stored.relayUrl,
+      };
+    }
+  } catch (error) {
+    console.warn('[useNotificationSW] Ignoring invalid stored relay identity:', error);
+  }
+  return null;
+}
+
+function enqueueRelayTransition(
+  requestedTarget: RelayTarget | null,
+  registration: ServiceWorkerRegistration,
+): Promise<void> {
+  const task = relayTransitionQueue
+    .catch(() => undefined)
+    .then(async () => {
+      const previous = readStoredRelayTarget();
+      const optedIn = localStorage.getItem(STORAGE_KEY_SUBSCRIBED) === 'true';
+      const next =
+        optedIn && requestedTarget
+          ? {
+              ...requestedTarget,
+              relayUrl: localStorage.getItem(STORAGE_KEY_RELAY_URL) || requestedTarget.relayUrl,
+            }
+          : null;
+      if (
+        previous?.owner === next?.owner &&
+        previous?.network === next?.network &&
+        previous?.relayUrl === next?.relayUrl
+      ) {
+        return;
+      }
+
+      let subscription = await registration.pushManager.getSubscription();
+      if (next && !subscription) {
+        subscription = await registration.pushManager.subscribe({ userVisibleOnly: true });
+      }
+
+      await replaceNotificationRelaySubscription(previous, next, {
+        unsubscribe: async (identity, relayUrl) => {
+          if (!subscription)
+            throw new Error('Cannot remove relay registration without a push subscription');
+          const result = await unsubscribeFromRelayForIdentity(subscription, identity, {
+            relayUrl,
+            chain: 'stellar',
+            network: identity.network,
+          });
+          if (!result.success)
+            throw new Error(result.error || 'Failed to remove old relay subscription');
+        },
+        subscribe: async (identity, relayUrl) => {
+          if (!subscription) throw new Error('Cannot register relay without a push subscription');
+          const result = await subscribeToRelayForIdentity(subscription, identity, {
+            relayUrl,
+            chain: 'stellar',
+            network: identity.network,
+          });
+          if (!result.success)
+            throw new Error(result.error || 'Failed to register relay subscription');
+        },
+      });
+
+      if (next) {
+        localStorage.setItem(STORAGE_KEY_RELAY_IDENTITY, JSON.stringify(next));
+      } else {
+        localStorage.removeItem(STORAGE_KEY_RELAY_IDENTITY);
+      }
+    });
+  relayTransitionQueue = task;
+  return task;
+}
 
 /**
  * Registers the Stellar notification service worker and manages Web Push
@@ -45,8 +141,13 @@ const STORAGE_KEY_SUBSCRIBED = 'wraith:push-subscribed';
  * Should be mounted once at the app root level.
  */
 export function useNotificationSW(): UseNotificationSWReturn {
-  const addNotification = useNotificationsStore((state) => state.addNotification);
   const swRef = useRef<ServiceWorkerRegistration | null>(null);
+  const activeIdentity = useActiveNotificationIdentity();
+  const activeIdentityKey = activeIdentity
+    ? `${activeIdentity.owner}:${activeIdentity.network}`
+    : '';
+  const [serviceWorkerReady, setServiceWorkerReady] = useState(false);
+  const permissionStatusRef = useRef<PermissionStatus | null>(null);
 
   const [state, setState] = useState<WebPushState>({
     supported: false,
@@ -94,12 +195,15 @@ export function useNotificationSW(): UseNotificationSWReturn {
         if (cancelled) return;
 
         swRef.current = registration;
+        activeRegistration = registration;
+        setServiceWorkerReady(true);
 
         // Listen for permission changes
         if ('permissions' in navigator) {
           const permissionStatus = await (navigator as any).permissions.query({
             name: 'notifications',
           });
+          permissionStatusRef.current = permissionStatus;
           permissionStatus.onchange = () => {
             setState((prev) => ({ ...prev, permission: Notification.permission }));
           };
@@ -115,8 +219,48 @@ export function useNotificationSW(): UseNotificationSWReturn {
 
     return () => {
       cancelled = true;
+      if (permissionStatusRef.current) permissionStatusRef.current.onchange = null;
+      permissionStatusRef.current = null;
+      swRef.current = null;
+      setServiceWorkerReady(false);
     };
   }, [state.supported]);
+
+  useEffect(() => {
+    relayHookInstances += 1;
+    return () => {
+      relayHookInstances -= 1;
+      if (relayHookInstances === 0 && activeRegistration) {
+        enqueueRelayTransition(null, activeRegistration).catch((error: unknown) => {
+          console.error(
+            '[useNotificationSW] Failed to close relay subscription on unmount:',
+            error,
+          );
+        });
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!serviceWorkerReady || !swRef.current) return;
+    const target: RelayTarget | null =
+      activeIdentity?.network === STELLAR_NOTIFICATION_NETWORK
+        ? { ...activeIdentity, relayUrl: state.relayUrl }
+        : null;
+    enqueueRelayTransition(target, swRef.current)
+      .then(() => {
+        const subscribed = !!target && localStorage.getItem(STORAGE_KEY_RELAY_IDENTITY) !== null;
+        setState((previous) => ({ ...previous, subscribed }));
+      })
+      .catch((error: unknown) => {
+        console.error('[useNotificationSW] Failed to update relay identity:', error);
+        setState((previous) => ({
+          ...previous,
+          subscribed: false,
+          error: error instanceof Error ? error.message : 'Failed to update relay subscription',
+        }));
+      });
+  }, [activeIdentityKey, serviceWorkerReady, state.relayUrl]);
 
   // Listen for messages posted by the SW
   useEffect(() => {
@@ -130,22 +274,6 @@ export function useNotificationSW(): UseNotificationSWReturn {
       const msg = validation.data;
 
       switch (msg.type) {
-        case 'WRAITH_NOTIFICATION':
-          if (msg.channel === 'wraith-notifications') {
-            const { id, title, body, amount, asset, sender, url } = msg.payload;
-            addNotification({
-              id,
-              title,
-              body,
-              timestamp: Date.now(),
-              amount,
-              asset,
-              sender,
-              data: { url },
-            });
-          }
-          break;
-
         case 'VIEWING_KEY_REGISTERED':
         case 'VIEWING_KEY_UNREGISTERED':
         case 'PUSH_SUBSCRIPTION_REGISTERED':
@@ -178,7 +306,7 @@ export function useNotificationSW(): UseNotificationSWReturn {
     return () => {
       navigator.serviceWorker.removeEventListener('message', handler);
     };
-  }, [addNotification]);
+  }, []);
 
   // Request notification permission
   const requestPermission = useCallback(async (): Promise<boolean> => {
@@ -237,18 +365,15 @@ export function useNotificationSW(): UseNotificationSWReturn {
           throw new Error('Failed to get push subscription');
         }
 
-        // Subscribe to relay
         const relayUrlToUse = relayUrl || state.relayUrl;
-        const response = await subscribeToRelay(subscription, metaAddress, {
-          relayUrl: relayUrlToUse,
-          chain: 'stellar',
-        });
-
-        if (!response.success) {
-          throw new Error(response.error || 'Failed to subscribe to relay');
-        }
-
+        const identity: NotificationIdentity = {
+          owner: await hashNotificationOwner(metaAddress),
+          network: STELLAR_NOTIFICATION_NETWORK,
+        };
         localStorage.setItem(STORAGE_KEY_SUBSCRIBED, 'true');
+        await enqueueRelayTransition({ ...identity, relayUrl: relayUrlToUse }, swRef.current);
+        localStorage.setItem(STORAGE_KEY_SUBSCRIBED, 'true');
+        setState((prev) => ({ ...prev, relayUrl: relayUrlToUse }));
         setState((prev) => ({
           ...prev,
           subscribed: true,
@@ -278,17 +403,23 @@ export function useNotificationSW(): UseNotificationSWReturn {
       try {
         const subscription = await swRef.current.pushManager.getSubscription();
         if (subscription) {
-          // Unsubscribe from relay
-          await unsubscribeFromRelay(subscription, metaAddress, {
+          const identity: NotificationIdentity = {
+            owner: await hashNotificationOwner(metaAddress),
+            network: STELLAR_NOTIFICATION_NETWORK,
+          };
+          const result = await unsubscribeFromRelayForIdentity(subscription, identity, {
             relayUrl: state.relayUrl,
             chain: 'stellar',
+            network: identity.network,
           });
+          if (!result.success) throw new Error(result.error || 'Failed to unsubscribe from relay');
 
           // Unsubscribe from push service
           await subscription.unsubscribe();
         }
 
         localStorage.removeItem(STORAGE_KEY_SUBSCRIBED);
+        localStorage.removeItem(STORAGE_KEY_RELAY_IDENTITY);
         mainThreadRequestTracker.clear();
         setState((prev) => ({
           ...prev,
