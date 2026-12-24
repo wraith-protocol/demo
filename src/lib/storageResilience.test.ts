@@ -189,4 +189,53 @@ describe('storageResilience', () => {
     const resilient = createResilientStorage('test-store');
     expect(resilient.getItem('k')).toBe('value');
   });
+
+  it('safeLocalStorage prefers pending memory over stale persisted value after a failed write', () => {
+    const storage = new MemoryStorage();
+    storage.setItem('k', 'old');
+    const failing = {
+      getItem: (key: string) => storage.getItem(key),
+      setItem: () => {
+        throw Object.assign(new Error('QuotaExceededError'), { name: 'QuotaExceededError' });
+      },
+      removeItem: (key: string) => storage.removeItem(key),
+      clear: () => storage.clear(),
+      key: (index: number) => storage.key(index),
+      length: storage.length,
+    } as unknown as Storage;
+    vi.stubGlobal('localStorage', failing);
+
+    expect(() => safeLocalStorageSetItem('k', 'new')).toThrow();
+    expect(getStorageHealth().volatile).toBe(true);
+
+    // Storage is readable again but still holds the older value.
+    vi.stubGlobal('localStorage', storage);
+    expect(safeLocalStorageGetItem('k')).toBe('new');
+  });
+
+  it('resilient storage prefers pending memory over stale persisted value after a failed write', () => {
+    const storage = new MemoryStorage();
+    storage.setItem('k', 'old');
+    const failing = {
+      getItem: (key: string) => storage.getItem(key),
+      setItem: () => {
+        throw Object.assign(new Error('QuotaExceededError'), { name: 'QuotaExceededError' });
+      },
+      removeItem: (key: string) => storage.removeItem(key),
+      clear: () => storage.clear(),
+      key: (index: number) => storage.key(index),
+      length: storage.length,
+    } as unknown as Storage;
+    vi.stubGlobal('localStorage', failing);
+
+    const resilient = createResilientStorage('test-store');
+    expect(() => resilient.setItem('k', 'new')).not.toThrow();
+    expect(getStorageHealth().volatile).toBe(true);
+
+    // Storage is readable again but still holds the older value.
+    vi.stubGlobal('localStorage', storage);
+    expect(resilient.getItem('k')).toBe('new');
+    // The buffered value is not overwritten by the stale persisted value.
+    expect(resilient.getItem('k')).toBe('new');
+  });
 });

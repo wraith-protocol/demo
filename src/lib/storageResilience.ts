@@ -252,16 +252,24 @@ export function syncStorageHealth(): StorageHealth {
 }
 
 export function safeLocalStorageGetItem(key: string): string | null {
+  const memory = memoryStore('localStorage');
+  // While volatile, a newer value may be buffered in memory even when the
+  // browser store still holds an older (stale) value. Prefer the pending
+  // in-memory value so callers never observe stale persisted data.
+  if (health.volatile) {
+    const pending = memory.get(key);
+    if (pending !== undefined) return pending;
+  }
   const storage = getBrowserStorage();
   if (!storage) {
     reportStorageFailure(new Error('localStorage is unavailable'));
-    return memoryStore('localStorage').get(key) ?? null;
+    return memory.get(key) ?? null;
   }
   try {
     return storage.getItem(key);
   } catch (error) {
     reportStorageFailure(error, `read ${key}`);
-    return memoryStore('localStorage').get(key) ?? null;
+    return memory.get(key) ?? null;
   }
 }
 
@@ -308,6 +316,13 @@ export function createResilientStorage(name: string): ResilientStorage {
   const memory = memoryStore(name);
   return {
     getItem(key) {
+      // While volatile, a newer value may be buffered in memory even when the
+      // browser store still holds an older (stale) value. Prefer the pending
+      // in-memory value and do not overwrite it with stale persisted data.
+      if (health.volatile) {
+        const pending = memory.get(key);
+        if (pending !== undefined) return pending;
+      }
       const storage = getBrowserStorage();
       if (!storage) {
         reportStorageFailure(new Error('localStorage is unavailable'), `read ${key}`);
