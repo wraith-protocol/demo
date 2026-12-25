@@ -241,6 +241,7 @@ export function SolanaSend() {
         id: result.txHash,
         chain: 'solana',
         wallet: scope.account,
+        network: scope.network,
         kind: 'stealth-send',
         direction: 'out',
         status: result.status === 'confirmed' ? 'confirmed' : 'pending',

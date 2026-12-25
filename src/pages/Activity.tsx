@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { ActivityRow } from '@/components/ActivityRow';
-import { useStellarWallet } from '@/context/StellarWalletContext';
 import {
   useActivityStore,
   type ActivityEntry,
@@ -8,20 +7,27 @@ import {
   type ActivityStatus,
 } from '@/stores/activityStore';
 import { downloadActivityCsv, downloadActivityJson } from '@/utils/activityExport';
+import { filterActivityByScopes } from '@/lib/activityScope';
+import { useActivityWalletScopes } from '@/hooks/useActivityWalletScopes';
 
 type ActivityChain = 'horizen' | 'stellar' | 'solana' | 'ckb';
 
 export default function Activity() {
-  const { address } = useStellarWallet();
+  const scopes = useActivityWalletScopes();
   const { entries, clearHistory } = useActivityStore();
   const [filterChain, setFilterChain] = useState<ActivityChain | 'all'>('all');
   const [filterKind, setFilterKind] = useState<ActivityKind | 'all'>('all');
   const [filterStatus, setFilterStatus] = useState<ActivityStatus | 'all'>('all');
 
   const walletEntries = useMemo(() => {
-    if (!address) return [];
-    return entries.filter((entry: ActivityEntry) => entry.wallet === address);
-  }, [entries, address]);
+    return filterActivityByScopes(entries, scopes);
+  }, [entries, scopes]);
+
+  const clearVisibleHistory = () => {
+    scopes
+      .filter((scope) => filterChain === 'all' || scope.chain === filterChain)
+      .forEach((scope) => clearHistory(scope.chain, scope.wallet, scope.network));
+  };
 
   const filteredEntries = useMemo(
     () =>
@@ -36,14 +42,14 @@ export default function Activity() {
     [walletEntries, filterChain, filterKind, filterStatus],
   );
 
-  if (!address) {
+  if (scopes.length === 0) {
     return (
       <section className="flex flex-col gap-3">
         <h1 className="font-heading text-[28px] font-bold uppercase tracking-tight text-on-surface">
           Activity
         </h1>
         <p className="font-body text-sm leading-relaxed text-on-surface-variant">
-          Connect your wallet to view and export your transaction history.
+          Connect a wallet to view and export its transaction history.
         </p>
       </section>
     );
@@ -62,7 +68,8 @@ export default function Activity() {
         </div>
         <button
           type="button"
-          onClick={() => clearHistory(filterChain, address)}
+          onClick={clearVisibleHistory}
+          disabled={walletEntries.length === 0}
           className="rounded-lg bg-surface-container px-4 py-2 font-mono text-xs uppercase tracking-widest text-on-surface transition-colors hover:bg-error/20 hover:text-error"
         >
           Clear History

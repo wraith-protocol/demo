@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { STELLAR_NETWORK } from '@/config';
+import { activityNetwork } from '@/lib/activityScope';
 
 export type ActivityKind =
   | 'stealth-send'
@@ -15,6 +16,7 @@ export interface ActivityEntry {
   id: string; // usually tx hash
   chain: string; // e.g., 'stellar'
   wallet: string; // the connected wallet address
+  network?: string;
   kind: ActivityKind;
   direction: ActivityDirection;
   status: ActivityStatus;
@@ -29,9 +31,9 @@ interface ActivityState {
   entries: ActivityEntry[];
   addEntry: (entry: ActivityEntry) => void;
   updateStatus: (id: string, status: ActivityStatus) => void;
-  clearHistory: (chain: string, wallet: string) => void;
+  clearHistory: (chain: string, wallet: string, network?: string) => void;
   clearAll: () => void;
-  pollPending: () => Promise<void>;
+  pollPending: (wallet?: string, network?: string) => Promise<void>;
 }
 
 export const useActivityStore = create<ActivityState>()(
@@ -49,19 +51,30 @@ export const useActivityStore = create<ActivityState>()(
         set((state) => ({
           entries: state.entries.map((e) => (e.id === id ? { ...e, status } : e)),
         })),
-      clearHistory: (chain, wallet) =>
+      clearHistory: (chain, wallet, network) =>
         set((state) => {
           if (!wallet) return state;
           return {
             entries: state.entries.filter(
-              (e) => !(e.wallet === wallet && (chain === 'all' || !chain || e.chain === chain)),
+              (e) =>
+                !(
+                  e.wallet === wallet &&
+                  (chain === 'all' || !chain || e.chain === chain) &&
+                  (network === undefined || activityNetwork(e) === network)
+                ),
             ),
           };
         }),
       clearAll: () => set({ entries: [] }),
-      pollPending: async () => {
+      pollPending: async (wallet, network) => {
         const { entries, updateStatus } = get();
-        const pendingTxs = entries.filter((e) => e.status === 'pending' && e.chain === 'stellar');
+        const pendingTxs = entries.filter(
+          (entry) =>
+            entry.status === 'pending' &&
+            entry.chain === 'stellar' &&
+            (!wallet || entry.wallet === wallet) &&
+            (!network || activityNetwork(entry) === network),
+        );
 
         for (const tx of pendingTxs) {
           try {

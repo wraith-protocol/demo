@@ -12,7 +12,7 @@ import { useStellarWallet } from '@/context/StellarWalletContext';
 import { useStealthKeys } from '@/context/StealthKeysContext';
 import { useActivityStore } from '@/stores/activityStore';
 import { StellarLink } from '@/components/StellarLink';
-import { STELLAR_VAULT_CONTRACT_ID } from '@/config';
+import { STELLAR_NETWORK, STELLAR_VAULT_CONTRACT_ID } from '@/config';
 import {
   loadClaimableVaultDeposits,
   submitVaultClaim,
@@ -108,6 +108,7 @@ export function StellarVaultClaim() {
           id: result.txHash,
           chain: 'stellar',
           wallet: address,
+          network: STELLAR_NETWORK.networkPassphrase,
           kind: 'vault-claim',
           direction: 'in',
           status: 'pending',
