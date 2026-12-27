@@ -23,6 +23,7 @@
  * the service worker without pulling in XDR parsing; decoding event payloads
  * into announcements lives in `announcementRpc.ts`.
  */
+import { redactUrl } from '../redactUrl';
 import {
   retentionErrorFromRpcMessage,
   parseLedgerWindow,
@@ -44,7 +45,7 @@ export class StellarRpcHttpError extends Error {
 
   constructor(rpcUrl: string, method: string, status: number, statusText: string) {
     super(
-      `Stellar RPC ${method} at ${rpcUrl} failed with HTTP ${status}${statusText ? ` ${statusText}` : ''}`,
+      `Stellar RPC ${method} at ${redactUrl(rpcUrl)} failed with HTTP ${status}${statusText ? ` ${statusText}` : ''}`,
     );
     this.name = 'StellarRpcHttpError';
     this.status = status;
@@ -57,7 +58,7 @@ export class StellarRpcTimeoutError extends Error {
   readonly method: string;
 
   constructor(rpcUrl: string, method: string, timeoutMs: number) {
-    super(`Stellar RPC ${method} at ${rpcUrl} timed out after ${timeoutMs}ms`);
+    super(`Stellar RPC ${method} at ${redactUrl(rpcUrl)} timed out after ${timeoutMs}ms`);
     this.name = 'StellarRpcTimeoutError';
     this.timeoutMs = timeoutMs;
     this.method = method;

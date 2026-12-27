@@ -60,4 +60,9 @@ describe('getRpcHost', () => {
   it('extracts a copyable host without leaking path details', () => {
     expect(getRpcHost('https://testnet.ckb.dev/rpc')).toBe('testnet.ckb.dev');
   });
+
+  it('does not echo a malformed URL that may hold credentials', () => {
+    expect(getRpcHost('https://operator:hunter2@')).toBe('[invalid URL]');
+    expect(getRpcHost('operator:hunter2@rpc.example.com')).toBe('[invalid URL]');
+  });
 });
