@@ -351,6 +351,34 @@ export function safeLocalStorageRemoveItem(key: string): void {
   }
 }
 
+export interface LocalStorageBufferState {
+  value: string | undefined;
+  deleted: boolean;
+}
+
+export function captureLocalStorageBufferState(key: string): LocalStorageBufferState {
+  const memory = memoryStores.get('localStorage');
+  const deletions = volatileDeletions.get('localStorage');
+  return {
+    value: memory?.get(key),
+    deleted: deletions?.has(key) ?? false,
+  };
+}
+
+export function restoreLocalStorageBufferState(key: string, state: LocalStorageBufferState): void {
+  const memory = memoryStore('localStorage');
+  if (state.value === undefined) {
+    memory.delete(key);
+  } else {
+    memory.set(key, state.value);
+  }
+  if (state.deleted) {
+    volatileDeletionSet('localStorage').add(key);
+  } else {
+    clearVolatileDeletion('localStorage', key);
+  }
+}
+
 export interface ResilientStorage {
   getItem: (name: string) => string | null;
   setItem: (name: string, value: string) => void;

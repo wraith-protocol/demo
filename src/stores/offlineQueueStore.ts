@@ -5,8 +5,10 @@ import {
 } from '@/lib/transactionActivity';
 import {
   StoragePersistenceError,
+  captureLocalStorageBufferState,
   isVolatileStorageMode,
   reportStorageFailure,
+  restoreLocalStorageBufferState,
   safeLocalStorageGetItem,
   safeLocalStorageSetItem,
 } from '@/lib/storageResilience';
@@ -131,11 +133,14 @@ export const useOfflineQueueStore = create<OfflineQueueState>()((set, get) => ({
     const result = addEntry(get().entries, entry);
     if (!result.accepted) return null;
     if (isVolatileStorageMode()) return null;
+    const bufferBeforeWrite = captureLocalStorageBufferState(OFFLINE_QUEUE_STORAGE_KEY);
     try {
       persistEntries(result.entries);
     } catch (error) {
-      // Keep prior persisted queue intact in memory/state; do not claim this
-      // new entry was safely persisted.
+      // A failed enqueue must not be buffered for later flush: recovery would
+      // otherwise resurrect a payment intent the caller was told was not
+      // safely persisted. Removals/reconciliations keep their buffered writes.
+      restoreLocalStorageBufferState(OFFLINE_QUEUE_STORAGE_KEY, bufferBeforeWrite);
       if (!(error instanceof StoragePersistenceError)) {
         reportStorageFailure(error, 'persist offline queue');
       }
