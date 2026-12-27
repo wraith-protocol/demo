@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
 import { STELLAR_NETWORK } from '@/config';
 import { useChain } from '@/context/ChainContext';
+import { WalletContextChangedError } from '@/hooks/useWalletSession';
 
 const CHANNEL_NAME = 'wraith:stellar-wallet';
 
@@ -36,6 +37,9 @@ export function StellarWalletProvider({ children }: { children: React.ReactNode 
   const channelRef = useRef<BroadcastChannel | null>(null);
   const passPhraseRef = useRef<string | null>(null);
   const addressRef = useRef<string | null>(null);
+  const sessionGeneration = useRef(0);
+  const chainRef = useRef(chain);
+  chainRef.current = chain;
   const disconnectListeners = useRef<(() => void)[]>([]);
   // Tracks explicit user-initiated disconnects so WatchWalletChanges cannot silently
   // re-connect after the user clicks Disconnect (Freighter has no revoke API).
@@ -48,6 +52,7 @@ export function StellarWalletProvider({ children }: { children: React.ReactNode 
   // Isolated per-listener invocation so one throwing callback never blocks the rest
   // or the BroadcastChannel broadcast that follows.
   const fireListeners = useCallback(() => {
+    sessionGeneration.current += 1;
     disconnectListeners.current.forEach((cb) => {
       try {
         cb();
@@ -64,6 +69,7 @@ export function StellarWalletProvider({ children }: { children: React.ReactNode 
       if (e.data.origin === tabId.current) return;
       switch (e.data.type as string) {
         case 'CONNECTED':
+          if (addressRef.current !== e.data.address) fireListeners();
           manuallyDisconnected.current = false;
           setAddress(e.data.address as string);
           addressRef.current = e.data.address as string;
@@ -266,12 +272,31 @@ export function StellarWalletProvider({ children }: { children: React.ReactNode 
   const signMessage = useCallback(
     async (message: string): Promise<Uint8Array> => {
       if (!address) throw new Error('Wallet not connected');
+      const generation = sessionGeneration.current;
+      const passphrase = passPhraseRef.current;
+      const assertCurrent = () => {
+        if (
+          generation !== sessionGeneration.current ||
+          addressRef.current !== address ||
+          passPhraseRef.current !== passphrase ||
+          chainRef.current !== 'stellar'
+        ) {
+          throw new WalletContextChangedError();
+        }
+        if (passphrase && passphrase !== STELLAR_NETWORK.networkPassphrase) {
+          throw new Error('Switch to the configured Stellar network before signing.');
+        }
+      };
 
       const freighter = await getFreighter();
+      assertCurrent();
       const { signedMessage } = await freighter.signMessage(message, {
         address,
         networkPassphrase: STELLAR_NETWORK.networkPassphrase,
       });
+      assertCurrent();
+      if ((await getFreighter()) !== freighter) throw new WalletContextChangedError();
+      assertCurrent();
 
       if (!signedMessage) throw new Error('Signing failed: no signature returned');
 
@@ -309,12 +334,31 @@ export function StellarWalletProvider({ children }: { children: React.ReactNode 
   const signTransaction = useCallback(
     async (xdr: string): Promise<string> => {
       if (!address) throw new Error('Wallet not connected');
+      const generation = sessionGeneration.current;
+      const passphrase = passPhraseRef.current;
+      const assertCurrent = () => {
+        if (
+          generation !== sessionGeneration.current ||
+          addressRef.current !== address ||
+          passPhraseRef.current !== passphrase ||
+          chainRef.current !== 'stellar'
+        ) {
+          throw new WalletContextChangedError();
+        }
+        if (passphrase && passphrase !== STELLAR_NETWORK.networkPassphrase) {
+          throw new Error('Switch to the configured Stellar network before signing.');
+        }
+      };
 
       const freighter = await getFreighter();
+      assertCurrent();
       const { signedTxXdr } = await freighter.signTransaction(xdr, {
         address,
         networkPassphrase: STELLAR_NETWORK.networkPassphrase,
       });
+      assertCurrent();
+      if ((await getFreighter()) !== freighter) throw new WalletContextChangedError();
+      assertCurrent();
 
       return signedTxXdr;
     },

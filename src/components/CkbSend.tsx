@@ -1,3 +1,4 @@
+import { useCkbWalletSession } from '@/hooks/useChainWalletSession';
 import { useState, useCallback, useEffect, useMemo } from 'react';
 import { ccc } from '@ckb-ccc/connector-react';
 import {
@@ -62,6 +63,7 @@ interface ReviewedCkbCell {
 
 export function CkbSend() {
   const { t } = useTranslation();
+  const session = useCkbWalletSession();
   const { wallet } = ccc.useCcc();
   const signer = ccc.useSigner();
   const addActivity = useActivityStore((state) => state.addEntry);
@@ -92,19 +94,28 @@ export function CkbSend() {
     return () => {
       cancelled = true;
     };
-  }, [signer]);
+  }, [session, signer]);
 
   const adapter = useMemo(
     () => (signer ? createCkbSubmissionAdapter(ckbStatusClient(signer.client)) : null),
-    [signer],
+    [session, signer],
   );
   const scope = useMemo(
     () => (account ? ckbSubmissionScope(CKB_SUBMISSION_NETWORK, account) : null),
     [account],
   );
-  const pending = usePendingChainSubmission(scope, adapter);
+  const pending = usePendingChainSubmission(scope, adapter, session);
+
+  useEffect(() => {
+    setPendingCell(null);
+    setStealthInfo(null);
+    setIsPending(false);
+    setTxHash(null);
+    setError('');
+  }, [session]);
 
   const handleSend = useCallback(async () => {
+    const operation = session.capture();
     if (isPending || pending.blocked) return;
     const blocked = transactionBlockReason();
     if (blocked) {
@@ -135,6 +146,7 @@ export function CkbSend() {
     const finishTransaction = beginTransactionActivity('simulating');
 
     try {
+      operation.assertCurrent();
       const draft = JSON.stringify({
         chain: 'ckb',
         network: scope.network,
@@ -161,10 +173,10 @@ export function CkbSend() {
         outputsData: ['0x'],
       });
 
-      await tx.completeInputsByCapacity(signer);
-      await tx.completeFeeBy(signer, 1000);
+      await operation.run(() => tx.completeInputsByCapacity(signer));
+      await operation.run(() => tx.completeFeeBy(signer, 1000));
 
-      const fee = await tx.getFee(signer.client);
+      const fee = await operation.run(() => tx.getFee(signer.client));
       const intent = buildCkbSendIntent({
         network: CKB_INTENT_NETWORK,
         account: scope.account,
@@ -181,14 +193,17 @@ export function CkbSend() {
       setPendingCell({ intent, transaction: tx, draft, operationId, stealth: summary });
       setError('');
     } catch (err) {
+      if (!operation.isCurrent()) return;
       setError(err instanceof Error ? err.message : t('common.transactionFailed'));
     } finally {
       finishTransaction();
+      if (!operation.isCurrent()) return;
       setIsPending(false);
     }
-  }, [isPending, pending, signer, scope, recipient, amount, t]);
+  }, [session, isPending, pending, signer, scope, recipient, amount, t]);
 
   const handleConfirm = useCallback(async () => {
+    const operation = session.capture();
     if (!signer || !pendingCell || !scope || !adapter || isPending || pending.blocked) return;
     const blocked = transactionBlockReason();
     if (blocked) {
@@ -202,7 +217,8 @@ export function CkbSend() {
     const { intent, transaction, draft, operationId, stealth } = pendingCell;
 
     try {
-      const currentAccount = await signer.getRecommendedAddress();
+      operation.assertCurrent();
+      const currentAccount = await operation.run(() => signer.getRecommendedAddress());
       if (currentAccount !== intent.account || currentAccount !== scope.account) {
         setPendingCell(null);
         setStealthInfo(null);
@@ -215,8 +231,13 @@ export function CkbSend() {
         operationId,
         scope,
         adapter,
+        assertContext: operation.assertCurrent,
         prepare: async () => {
-          const signed = await signer.signTransaction(transaction);
+          operation.assertCurrent();
+          const signed = await operation.run(() => signer.signTransaction(transaction));
+          if ((await operation.run(() => signer.getRecommendedAddress())) !== currentAccount) {
+            throw new Error('Wallet account changed while signing. Review the cell again.');
+          }
           const expectedOutputs = outputSummary(transaction);
           const signedOutputs = outputSummary(signed);
           const outputsMatch =
@@ -227,7 +248,7 @@ export function CkbSend() {
                 output.codeHash === signedOutputs[index].codeHash &&
                 output.args === signedOutputs[index].args,
             );
-          const signedFee = await signed.getFee(signer.client);
+          const signedFee = await operation.run(() => signed.getFee(signer.client));
           if (!outputsMatch || signedFee.toString() !== intent.fee) {
             throw new Error(
               'Your wallet signed a cell that does not match the confirmed intent. Nothing was submitted. Review and confirm again.',
@@ -249,6 +270,7 @@ export function CkbSend() {
         },
       });
 
+      operation.assertCurrent();
       setPendingCell(null);
       const { metadata } = result.record;
       if (typeof metadata?.stealthPubKey === 'string' && typeof metadata.lockArgs === 'string') {
@@ -273,16 +295,30 @@ export function CkbSend() {
       });
       await releaseSubmissionDraft(draft, operationId);
     } catch (err) {
+      if (!operation.isCurrent()) return;
       setPendingCell(null);
       if (!isAmbiguousSubmissionError(err)) setStealthInfo(null);
       setError(err instanceof Error ? err.message : t('common.transactionFailed'));
       if (err instanceof SubmissionNeedsReviewError) void pending.check();
     } finally {
       finishTransaction();
+      if (!operation.isCurrent()) return;
       setIsPending(false);
       pending.refresh();
     }
-  }, [signer, pendingCell, scope, adapter, isPending, pending, amount, recipient, addActivity, t]);
+  }, [
+    session,
+    signer,
+    pendingCell,
+    scope,
+    adapter,
+    isPending,
+    pending,
+    amount,
+    recipient,
+    addActivity,
+    t,
+  ]);
 
   const reset = () => {
     setRecipient('');

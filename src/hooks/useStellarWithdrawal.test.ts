@@ -9,12 +9,13 @@ import {
 } from '@/lib/transactionActivity';
 import { fetchWithRetry } from '@/lib/stellar/retry';
 
+const wallet = vi.hoisted(() => ({
+  address: 'GSPONSOR',
+  signTransaction: vi.fn(),
+  isNetworkMismatch: false,
+}));
 vi.mock('@/context/StellarWalletContext', () => ({
-  useStellarWallet: () => ({
-    address: 'GSPONSOR',
-    signTransaction: vi.fn(),
-    isNetworkMismatch: false,
-  }),
+  useStellarWallet: () => wallet,
 }));
 vi.mock('@/lib/telemetry', () => ({ trackEvent: vi.fn() }));
 vi.mock('@/lib/stellar/retry', () => ({
@@ -50,8 +51,42 @@ async function renderWithdrawal() {
 describe('withdrawal update protection after hook extraction', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    wallet.address = 'GSPONSOR';
     cancelPreparedUpdate();
     localStorage.clear();
+  });
+
+  it('discards an old balance response after the wallet changes', async () => {
+    let respond!: (response: Response) => void;
+    vi.mocked(fetchWithRetry).mockReturnValueOnce(
+      new Promise((resolve) => {
+        respond = resolve;
+      }),
+    );
+    const onBalanceFetched = vi.fn();
+    const { result, rerender } = renderHook(() =>
+      useStellarWithdrawal({
+        match,
+        onBalanceFetched,
+        onWithdrawn: vi.fn(),
+      }),
+    );
+    wallet.address = 'GOTHER';
+    vi.mocked(fetchWithRetry).mockResolvedValueOnce(new Response('{}', { status: 404 }));
+    rerender();
+    await waitFor(() => expect(result.current.balanceState).toBe('loaded'));
+    await act(async () =>
+      respond(
+        new Response(
+          JSON.stringify({
+            sequence: '1',
+            balances: [{ asset_type: 'native', balance: '100' }],
+          }),
+        ),
+      ),
+    );
+    expect(result.current.balances).toEqual({ XLM: '0' });
+    expect(onBalanceFetched).not.toHaveBeenCalledWith('GSTEALTH', '100');
   });
   afterEach(() => {
     cleanup();

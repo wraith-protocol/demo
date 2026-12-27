@@ -336,12 +336,15 @@ export async function submitStellarTransactionOnce(
   signedEnvelope: string,
   submit: () => Promise<string>,
   metadata?: Record<string, string | number>,
+  assertContext: () => void = () => {},
 ): Promise<string> {
   assertTransactionCompatible();
   const finish = beginTransactionActivity('submitting');
   try {
     return await withLock(`operation:${operationId}`, async () => {
+      assertContext();
       const start = await withLock('state', () => {
+        assertContext();
         const state = readState();
         if (!isValidOperationId(operationId)) {
           throw new Error('The transaction operation ID is invalid.');
@@ -372,9 +375,21 @@ export async function submitStellarTransactionOnce(
         };
         state.operations[operationId] = record;
         writeState(state);
-        return { alreadySubmitted: false as const, record };
+        return { alreadySubmitted: false as const, record, previous: existing };
       });
       if (start.alreadySubmitted) return start.hash;
+
+      try {
+        assertContext();
+      } catch (error) {
+        await withLock('state', () => {
+          const state = readState();
+          if (start.previous) state.operations[operationId] = start.previous;
+          else delete state.operations[operationId];
+          writeState(state);
+        });
+        throw error;
+      }
 
       const submittedHash = await submit();
       await withLock('state', () => {
@@ -609,6 +624,7 @@ async function reconcileUnderLock(
   operationId: string,
   record: SubmissionRecord,
   adapter: ChainSubmissionAdapter,
+  assertContext: () => void = () => {},
 ): Promise<{ verdict: ReconcileVerdict; record: SubmissionRecord }> {
   const identity = record.identity!;
   let verdict: ReconcileVerdict;
@@ -621,6 +637,7 @@ async function reconcileUnderLock(
     };
   }
   if ((verdict.state === 'pending' || verdict.state === 'unknown') && adapter.rebroadcast) {
+    assertContext();
     try {
       await adapter.rebroadcast(identity);
     } catch {
@@ -638,12 +655,14 @@ export async function reconcileChainSubmission(
   operationId: string,
   scope: SubmissionScope,
   adapter: ChainSubmissionAdapter,
+  assertContext: () => void = () => {},
 ): Promise<{ verdict: ReconcileVerdict | null; record: SubmissionRecord | null }> {
   return withTransactionActivity('reconciling', () =>
     withLock(`operation:${operationId}`, async () => {
+      assertContext();
       const record = loadScopedRecord(operationId, scope);
       if (!record || !isUnresolved(record)) return { verdict: null, record };
-      return reconcileUnderLock(operationId, record, adapter);
+      return reconcileUnderLock(operationId, record, adapter, assertContext);
     }),
   );
 }
@@ -662,10 +681,12 @@ export async function submitChainTransactionOnce(options: {
   scope: SubmissionScope;
   adapter: ChainSubmissionAdapter;
   prepare: (context: PrepareContext) => Promise<PreparedChainSubmission>;
+  /** Recheck the live wallet after lock waits, signing and before any broadcast. */
+  assertContext?: () => void;
 }): Promise<ChainSubmissionResult> {
-  const { operationId, scope, adapter, prepare } = options;
+  const { operationId, scope, adapter, prepare, assertContext = () => {} } = options;
   return withTransactionActivity('submitting', () =>
-    submitChainUnderLock(operationId, scope, adapter, prepare),
+    submitChainUnderLock(operationId, scope, adapter, prepare, assertContext),
   );
 }
 
@@ -674,8 +695,10 @@ async function submitChainUnderLock(
   scope: SubmissionScope,
   adapter: ChainSubmissionAdapter,
   prepare: (context: PrepareContext) => Promise<PreparedChainSubmission>,
+  assertContext: () => void,
 ): Promise<ChainSubmissionResult> {
   return withLock(`operation:${operationId}`, async () => {
+    assertContext();
     let record = loadScopedRecord(operationId, scope);
     if (!record) {
       throw new Error('Reserve an operation ID before submitting a transaction.');
@@ -695,7 +718,7 @@ async function submitChainUnderLock(
 
     if (isUnresolved(record)) {
       const wasAcknowledged = record.status === 'submitted';
-      const reconciled = await reconcileUnderLock(operationId, record, adapter);
+      const reconciled = await reconcileUnderLock(operationId, record, adapter, assertContext);
       record = reconciled.record;
       const { verdict } = reconciled;
       if (verdict.state === 'confirmed') {
@@ -715,9 +738,11 @@ async function submitChainUnderLock(
       }
     }
 
+    assertContext();
     const attempt = await prepare(
       record.pinnedNonce !== undefined ? { pinnedNonce: record.pinnedNonce } : {},
     );
+    assertContext();
     if (!identityMatchesScope(attempt.identity, scope)) {
       throw new SubmissionScopeMismatchError();
     }
@@ -743,6 +768,15 @@ async function submitChainUnderLock(
         : {}),
       resolution: undefined,
     }));
+
+    // If a context change happened while acquiring the state lock, discard the
+    // unbroadcast signature instead of leaving bytes eligible for rebroadcast.
+    try {
+      assertContext();
+    } catch (error) {
+      await mutateRecord(operationId, () => base);
+      throw error;
+    }
 
     let broadcastHash: string;
     try {

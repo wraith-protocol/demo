@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useAccount, useConnectorClient, useSignMessage } from 'wagmi';
-import { useWallet } from '@solana/wallet-adapter-react';
+import { useConnection, useWallet } from '@solana/wallet-adapter-react';
 import { ccc } from '@ckb-ccc/connector-react';
 import {
   deriveStealthKeys,
@@ -27,211 +27,138 @@ import type { HexString as CkbHexString } from '@wraith-protocol/sdk/chains/ckb'
 import { useStealthKeys } from '@/context/StealthKeysContext';
 import { useStellarWallet } from '@/context/StellarWalletContext';
 import { useChain } from '@/context/ChainContext';
+import { useWalletSession, type WalletOperation } from '@/hooks/useWalletSession';
+
+function useAutoSign(
+  session: ReturnType<typeof useWalletSession>,
+  connected: boolean,
+  hasKeys: boolean,
+  clear: () => void,
+  derive: (operation: WalletOperation) => Promise<void>,
+) {
+  const prompted = useRef<typeof session | null>(null);
+  useEffect(() => clear(), [session, clear]);
+  useEffect(() => {
+    if (!connected || hasKeys || prompted.current === session) return;
+    const operation = session.capture();
+    const timer = setTimeout(() => {
+      if (!operation.isCurrent()) return;
+      prompted.current = session;
+      void derive(operation).catch(() => {
+        // A rejected or obsolete request must never restore keys or prompt in a loop.
+      });
+    }, 500);
+    return () => clearTimeout(timer);
+    // Wallet/signing dependencies are represented by session; unrelated renders
+    // must not cancel an outstanding approval or create another wallet prompt.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session, connected, hasKeys]);
+}
 
 function HorizenAutoSign() {
-  const { isConnected, address, connector } = useAccount();
+  const { isConnected, address, chainId, connector } = useAccount();
   const { data: connectorClient } = useConnectorClient();
   const { signMessageAsync } = useSignMessage();
   const { evmKeys, setEvmKeys, setEvmMetaAddress, clearEvm } = useStealthKeys();
-  const prompted = useRef<string | null>(null);
-  const [ready, setReady] = useState(false);
-  const isLoading = useRef(false);
-
-  useEffect(() => {
-    if (isConnected && connector && connectorClient) {
-      const timer = setTimeout(() => setReady(true), 500);
-      return () => clearTimeout(timer);
-    }
-    setReady(false);
-  }, [isConnected, connector, connectorClient]);
-
-  useEffect(() => {
-    if (!ready || !address) return;
-    if (evmKeys) return;
-    if (isLoading.current) return;
-    if (prompted.current === address) return;
-
-    prompted.current = address;
-    isLoading.current = true;
-
-    (async () => {
-      try {
-        const signature = await signMessageAsync({ message: STEALTH_SIGNING_MESSAGE });
-        const keys = deriveStealthKeys(signature as HexString);
-        const meta = encodeStealthMetaAddress(keys.spendingPubKey, keys.viewingPubKey);
-        setEvmKeys(keys);
-        setEvmMetaAddress(meta);
-      } catch {
-        // User rejected or error
-      } finally {
-        isLoading.current = false;
-      }
-    })();
-  }, [ready, address, evmKeys, signMessageAsync, setEvmKeys, setEvmMetaAddress]);
-
-  useEffect(() => {
-    if (!isConnected) {
-      prompted.current = null;
-      setReady(false);
-      clearEvm();
-    }
-  }, [isConnected, clearEvm]);
-
+  const session = useWalletSession([
+    isConnected,
+    address,
+    chainId,
+    connector,
+    connectorClient,
+    signMessageAsync,
+  ]);
+  useAutoSign(
+    session,
+    !!(isConnected && address && connectorClient),
+    !!evmKeys,
+    clearEvm,
+    async (operation) => {
+      const signature = await operation.run(() =>
+        signMessageAsync({ message: STEALTH_SIGNING_MESSAGE }),
+      );
+      operation.assertCurrent();
+      const keys = deriveStealthKeys(signature as HexString);
+      setEvmKeys(keys);
+      setEvmMetaAddress(encodeStealthMetaAddress(keys.spendingPubKey, keys.viewingPubKey));
+    },
+  );
   return null;
 }
 
 function StellarAutoSign() {
-  const { isConnected, address, signMessage } = useStellarWallet();
+  const { isConnected, address, signMessage, isNetworkMismatch, freighterNetwork } =
+    useStellarWallet();
   const { stellarKeys, setStellarKeys, setStellarMetaAddress, clearStellar } = useStealthKeys();
-  const prompted = useRef<string | null>(null);
-  const [ready, setReady] = useState(false);
-  const isLoading = useRef(false);
-
-  useEffect(() => {
-    if (isConnected && address) {
-      const timer = setTimeout(() => setReady(true), 500);
-      return () => clearTimeout(timer);
-    }
-    setReady(false);
-  }, [isConnected, address]);
-
-  useEffect(() => {
-    if (!ready || !address) return;
-    if (stellarKeys) return;
-    if (isLoading.current) return;
-    if (prompted.current === address) return;
-
-    prompted.current = address;
-    isLoading.current = true;
-
-    (async () => {
-      try {
-        const signature = await signMessage(STELLAR_SIGNING_MESSAGE);
-        const keys = deriveStellarKeys(signature);
-        const meta = encodeStellarMeta(keys.spendingPubKey, keys.viewingPubKey);
-        setStellarKeys(keys);
-        setStellarMetaAddress(meta);
-      } catch {
-        // User rejected or error
-      } finally {
-        isLoading.current = false;
-      }
-    })();
-  }, [ready, address, stellarKeys, signMessage, setStellarKeys, setStellarMetaAddress]);
-
-  useEffect(() => {
-    if (!isConnected) {
-      prompted.current = null;
-      setReady(false);
-      clearStellar();
-    }
-  }, [isConnected, clearStellar]);
-
+  const session = useWalletSession([
+    isConnected,
+    address,
+    isNetworkMismatch,
+    freighterNetwork,
+    signMessage,
+  ]);
+  useAutoSign(
+    session,
+    !!(isConnected && address && !isNetworkMismatch),
+    !!stellarKeys,
+    clearStellar,
+    async (operation) => {
+      const signature = await operation.run(() => signMessage(STELLAR_SIGNING_MESSAGE));
+      operation.assertCurrent();
+      const keys = deriveStellarKeys(signature);
+      setStellarKeys(keys);
+      setStellarMetaAddress(encodeStellarMeta(keys.spendingPubKey, keys.viewingPubKey));
+    },
+  );
   return null;
 }
 
 function SolanaAutoSign() {
-  const { connected, publicKey, signMessage } = useWallet();
+  const { connected, publicKey, signMessage, wallet } = useWallet();
+  const { connection } = useConnection();
   const { solanaKeys, setSolanaKeys, setSolanaMetaAddress, clearSolana } = useStealthKeys();
-  const prompted = useRef<string | null>(null);
-  const [ready, setReady] = useState(false);
-  const isLoading = useRef(false);
-
-  useEffect(() => {
-    if (connected && publicKey) {
-      const timer = setTimeout(() => setReady(true), 500);
-      return () => clearTimeout(timer);
-    }
-    setReady(false);
-  }, [connected, publicKey]);
-
-  useEffect(() => {
-    if (!ready || !publicKey || !signMessage) return;
-    if (solanaKeys) return;
-    if (isLoading.current) return;
-    const addr = publicKey.toBase58();
-    if (prompted.current === addr) return;
-
-    prompted.current = addr;
-    isLoading.current = true;
-
-    (async () => {
-      try {
-        const msgBytes = new TextEncoder().encode(SOLANA_SIGNING_MESSAGE);
-        const signature = await signMessage(msgBytes);
-        const keys = deriveSolanaKeys(signature);
-        const meta = encodeSolanaMeta(keys.spendingPubKey, keys.viewingPubKey);
-        setSolanaKeys(keys);
-        setSolanaMetaAddress(meta);
-      } catch {
-        // User rejected
-      } finally {
-        isLoading.current = false;
-      }
-    })();
-  }, [ready, publicKey, solanaKeys, signMessage, setSolanaKeys, setSolanaMetaAddress]);
-
-  useEffect(() => {
-    if (!connected) {
-      prompted.current = null;
-      setReady(false);
-      clearSolana();
-    }
-  }, [connected, clearSolana]);
-
+  const session = useWalletSession([
+    connected,
+    publicKey?.toBase58(),
+    wallet?.adapter,
+    signMessage,
+    connection,
+  ]);
+  useAutoSign(
+    session,
+    !!(connected && publicKey && signMessage),
+    !!solanaKeys,
+    clearSolana,
+    async (operation) => {
+      const signature = await operation.run(() =>
+        signMessage!(new TextEncoder().encode(SOLANA_SIGNING_MESSAGE)),
+      );
+      operation.assertCurrent();
+      const keys = deriveSolanaKeys(signature);
+      setSolanaKeys(keys);
+      setSolanaMetaAddress(encodeSolanaMeta(keys.spendingPubKey, keys.viewingPubKey));
+    },
+  );
   return null;
 }
 
 function CkbAutoSign() {
-  const { wallet } = ccc.useCcc();
+  const { wallet, client, signerInfo } = ccc.useCcc();
   const signer = ccc.useSigner();
   const { ckbKeys, setCkbKeys, setCkbMetaAddress, clearCkb } = useStealthKeys();
-  const prompted = useRef(false);
-  const [ready, setReady] = useState(false);
-  const isLoading = useRef(false);
-
-  useEffect(() => {
-    if (wallet && signer) {
-      const timer = setTimeout(() => setReady(true), 500);
-      return () => clearTimeout(timer);
-    }
-    setReady(false);
-  }, [wallet, signer]);
-
-  useEffect(() => {
-    if (!ready || !signer) return;
-    if (ckbKeys) return;
-    if (isLoading.current) return;
-    if (prompted.current) return;
-
-    prompted.current = true;
-    isLoading.current = true;
-
-    (async () => {
-      try {
-        const sig = await (signer as any).signMessageRaw(CKB_SIGNING_MESSAGE);
-        const sigStr = typeof sig === 'string' ? sig : `0x${Buffer.from(sig).toString('hex')}`;
-        const sigHex = sigStr.startsWith('0x') ? sigStr : `0x${sigStr}`;
-        const derived = deriveCkbKeys(sigHex as CkbHexString);
-        const meta = encodeCkbMeta(derived.spendingPubKey, derived.viewingPubKey);
-        setCkbKeys(derived);
-        setCkbMetaAddress(meta);
-      } catch {
-        // User rejected
-      } finally {
-        isLoading.current = false;
-      }
-    })();
-  }, [ready, signer, ckbKeys, setCkbKeys, setCkbMetaAddress]);
-
-  useEffect(() => {
-    if (!wallet) {
-      prompted.current = false;
-      setReady(false);
-      clearCkb();
-    }
-  }, [wallet, clearCkb]);
-
+  const session = useWalletSession([wallet, client, signerInfo, signer, signer?.client]);
+  useAutoSign(session, !!(wallet && signer), !!ckbKeys, clearCkb, async (operation) => {
+    const account = await operation.run(() => signer!.getRecommendedAddress());
+    const sig = await operation.run(() => signer!.signMessageRaw(CKB_SIGNING_MESSAGE));
+    const currentAccount = await operation.run(() => signer!.getRecommendedAddress());
+    if (currentAccount !== account) return;
+    const sigStr = typeof sig === 'string' ? sig : `0x${Buffer.from(sig).toString('hex')}`;
+    const sigHex = sigStr.startsWith('0x') ? sigStr : `0x${sigStr}`;
+    operation.assertCurrent();
+    const keys = deriveCkbKeys(sigHex as CkbHexString);
+    setCkbKeys(keys);
+    setCkbMetaAddress(encodeCkbMeta(keys.spendingPubKey, keys.viewingPubKey));
+  });
   return null;
 }
 

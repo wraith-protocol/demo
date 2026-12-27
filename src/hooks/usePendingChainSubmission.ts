@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useWalletSession } from './useWalletSession';
 import {
   discardChainSubmission,
   findUnresolvedChainSubmission,
@@ -39,8 +40,10 @@ function scopeKey(scope: SubmissionScope | null): string {
 export function usePendingChainSubmission(
   scope: SubmissionScope | null,
   adapter: ChainSubmissionAdapter | null,
+  walletContext?: unknown,
 ): PendingChainSubmissionState {
   const key = scopeKey(scope);
+  const session = useWalletSession([key, adapter, walletContext]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const stableScope = useMemo(() => scope, [key]);
   const [record, setRecord] = useState<SubmissionRecord | null>(null);
@@ -63,6 +66,7 @@ export function usePendingChainSubmission(
   }, [stableScope]);
 
   const check = useCallback(async () => {
+    const operation = session.capture();
     if (!stableScope || !adapter) return;
     const current = findUnresolvedChainSubmission(stableScope);
     if (!current) {
@@ -71,27 +75,38 @@ export function usePendingChainSubmission(
     }
     setChecking(true);
     try {
-      const result = await reconcileChainSubmission(current.operationId, stableScope, adapter);
+      const result = await reconcileChainSubmission(
+        current.operationId,
+        stableScope,
+        adapter,
+        operation.assertCurrent,
+      );
+      operation.assertCurrent();
       setVerdict(result.verdict);
     } catch (error) {
+      if (!operation.isCurrent()) return;
       setVerdict({
         state: 'unknown',
         reason: error instanceof Error ? error.message : 'status lookup failed',
       });
     } finally {
+      if (!operation.isCurrent()) return;
       setChecking(false);
       refresh();
     }
-  }, [stableScope, adapter, refresh]);
+  }, [session, stableScope, adapter, refresh]);
 
   const discard = useCallback(async () => {
+    const operation = session.capture();
     if (!stableScope || !record) return;
     await discardChainSubmission(record.operationId, stableScope);
+    if (!operation.isCurrent()) return;
     setVerdict(null);
     refresh();
-  }, [stableScope, record, refresh]);
+  }, [session, stableScope, record, refresh]);
 
   useEffect(() => {
+    setChecking(false);
     setVerdict(null);
     refresh();
     void check();

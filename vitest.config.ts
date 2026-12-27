@@ -16,6 +16,7 @@ export default defineConfig({
           globals: true,
           include: ['src/**/*.test.{ts,tsx}', 'scripts/**/*.test.mjs'],
           exclude: [
+            'src/**/*.wallet-races.test.{ts,tsx}',
             'src/hooks/useStellarScanner.test.ts',
             'src/hooks/useStellarWithdrawal.test.ts',
           ],
@@ -28,6 +29,7 @@ export default defineConfig({
           environment: 'jsdom',
           globals: true,
           include: [
+            'src/**/*.wallet-races.test.{ts,tsx}',
             'src/hooks/useStellarScanner.test.ts',
             'src/hooks/useStellarWithdrawal.test.ts',
           ],
