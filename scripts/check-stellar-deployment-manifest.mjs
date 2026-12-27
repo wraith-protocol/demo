@@ -148,9 +148,10 @@ function normalizePinned(pinned) {
   if (!/^[0-9a-f]{40}$/.test(source.commit)) {
     throw new Error('Pinned manifest source.commit must be a 40-character git commit SHA.');
   }
-  if (!source.canonicalUrl.includes(source.commit)) {
+  const expectedCanonicalUrl = `https://raw.githubusercontent.com/${source.repo}/${source.commit}/${source.path}`;
+  if (source.canonicalUrl !== expectedCanonicalUrl) {
     throw new Error(
-      'Pinned manifest source.canonicalUrl must reference the pinned source.commit so the snapshot is reproducible.',
+      `Pinned manifest source.canonicalUrl must be the raw GitHub URL built from source.repo, source.commit, and source.path (${expectedCanonicalUrl}).`,
     );
   }
   if (source.repo !== 'wraith-protocol/contracts') {
@@ -271,7 +272,9 @@ async function fetchText(url) {
 }
 
 async function verifyCanonicalRemote(pinned, requireMerged) {
-  const bytes = await fetchText(pinned.source.canonicalUrl);
+  const fetchUrl =
+    process.env.STELLAR_MANIFEST_CANONICAL_URL_OVERRIDE || pinned.source.canonicalUrl;
+  const bytes = await fetchText(fetchUrl);
   const remoteSha = crypto.createHash('sha256').update(bytes).digest('hex');
   if (remoteSha !== pinned.source.manifestSha) {
     fail(

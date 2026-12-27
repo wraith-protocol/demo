@@ -36,9 +36,10 @@ jobs:
 
       # Fails when the demo's Stellar deployment IDs drift from the pinned
       # canonical manifest revision. The remote check verifies the pinned SHA
-      # against the actual canonical file so a local digest alone cannot pass.
-      # Update the pinned snapshot and manifest together only after reviewing
-      # the canonical contracts deployment.
+      # against the exact canonical raw file bytes. Once the canonical Stellar
+      # records land on the contracts default branch, regenerate the pin with
+      # --require-merged and add --require-merged here so CI also enforces that
+      # the pin points at a merged canonical revision.
       - run: pnpm check:stellar-manifest
       - run: pnpm check:stellar-manifest:remote
         env:

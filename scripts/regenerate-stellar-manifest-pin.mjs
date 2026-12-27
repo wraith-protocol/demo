@@ -7,9 +7,10 @@
  *   pnpm regenerate:stellar-manifest <commit-sha> [--ref <branch>] [--require-merged]
  *
  * The commit must be a canonical contracts revision that records the intended
- * Stellar deployments (once contracts PR #331 lands, use its merge commit on
- * the default branch). The digest is computed from the exact downloaded bytes
- * so the checked-in snapshot is byte-for-byte reproducible.
+ * Stellar deployments. Once the canonical records land on the contracts default
+ * branch, regenerate from that merged revision with --require-merged (which also
+ * pins source.ref to develop). The digest is computed from the exact downloaded
+ * bytes so the checked-in snapshot is byte-for-byte reproducible.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -52,7 +53,7 @@ if (!/^[0-9a-f]{40}$/.test(commit ?? '')) {
 }
 
 const previous = JSON.parse(fs.readFileSync(PINNED_PATH, 'utf8'));
-const sourceRef = ref ?? previous.source.ref;
+const sourceRef = ref ?? (requireMerged ? 'develop' : previous.source.ref);
 const canonicalUrl = `https://raw.githubusercontent.com/${previous.source.repo}/${commit}/${previous.source.path}`;
 
 const response = await fetch(canonicalUrl);

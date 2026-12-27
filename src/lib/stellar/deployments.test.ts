@@ -272,17 +272,23 @@ describe('Stellar deployment manifest', () => {
 
   it('verifies the pinned SHA-256 against the exact remote canonical bytes', async () => {
     const canonicalJson = `${JSON.stringify(pinned.manifest, null, 2)}\n`;
-    const canonicalPath = `/${pinned.source.commit}/canonical.json`;
-    const remotePinned = {
-      ...pinned,
-      source: { ...pinned.source, canonicalUrl: canonicalPath },
-    };
-    await withCanonicalServer({ [canonicalPath]: canonicalJson }, async (baseUrl) => {
-      remotePinned.source.canonicalUrl = `${baseUrl}${canonicalPath}`;
-      const result = await runManifestCheckAsync(remotePinned, ['--verify-remote']);
+    await withCanonicalServer({ '/manifest.json': canonicalJson }, async (baseUrl) => {
+      const result = await runManifestCheckAsync(pinned, ['--verify-remote'], {
+        STELLAR_MANIFEST_CANONICAL_URL_OVERRIDE: `${baseUrl}/manifest.json`,
+      });
       expect(result.ok, result.output).toBe(true);
       expect(result.output).toContain('canonical source verified');
     });
+  });
+
+  it('rejects a canonicalUrl that is not built from the pinned repo/commit/path', () => {
+    const mutated = structuredClone(pinned) as any;
+    mutated.source.canonicalUrl = `https://evil.example/${pinned.source.commit}/manifest.json`;
+    const result = runManifestCheck(mutated);
+    expect(result.ok).toBe(false);
+    expect(result.output).toMatch(
+      /canonicalUrl must be the raw GitHub URL built from source\.repo, source\.commit, and source\.path/,
+    );
   });
 
   it('fails remote verification when the canonical file bytes drift from the pin', async () => {
@@ -291,14 +297,10 @@ describe('Stellar deployment manifest', () => {
       (dep: any) => dep.chain === 'stellar',
     ).contracts[0].provenance.reason = 'Changed canonical provenance';
     const remoteJson = `${JSON.stringify(mutatedManifest, null, 2)}\n`;
-    const canonicalPath = `/${pinned.source.commit}/canonical.json`;
-    const remotePinned = {
-      ...pinned,
-      source: { ...pinned.source, canonicalUrl: canonicalPath },
-    };
-    await withCanonicalServer({ [canonicalPath]: remoteJson }, async (baseUrl) => {
-      remotePinned.source.canonicalUrl = `${baseUrl}${canonicalPath}`;
-      const result = await runManifestCheckAsync(remotePinned, ['--verify-remote']);
+    await withCanonicalServer({ '/manifest.json': remoteJson }, async (baseUrl) => {
+      const result = await runManifestCheckAsync(pinned, ['--verify-remote'], {
+        STELLAR_MANIFEST_CANONICAL_URL_OVERRIDE: `${baseUrl}/manifest.json`,
+      });
       expect(result.ok).toBe(false);
       expect(result.output).toMatch(/Remote canonical manifest SHA-256 mismatch/);
     });
@@ -306,13 +308,9 @@ describe('Stellar deployment manifest', () => {
 
   it('rejects an unmerged canonical revision when --require-merged is set', async () => {
     const canonicalJson = `${JSON.stringify(pinned.manifest, null, 2)}\n`;
-    const canonicalPath = `/${pinned.source.commit}/canonical.json`;
+    const canonicalPath = '/manifest.json';
     const repoPath = `/repos/${pinned.source.repo}`;
     const comparePath = `${repoPath}/compare/develop...${pinned.source.commit}`;
-    const remotePinned = {
-      ...pinned,
-      source: { ...pinned.source, canonicalUrl: canonicalPath },
-    };
     await withCanonicalServer(
       {
         [canonicalPath]: canonicalJson,
@@ -320,11 +318,13 @@ describe('Stellar deployment manifest', () => {
         [comparePath]: JSON.stringify({ status: 'ahead' }),
       },
       async (baseUrl) => {
-        remotePinned.source.canonicalUrl = `${baseUrl}${canonicalPath}`;
         const result = await runManifestCheckAsync(
-          remotePinned,
+          pinned,
           ['--verify-remote', '--require-merged'],
-          { GITHUB_API_URL: baseUrl },
+          {
+            GITHUB_API_URL: baseUrl,
+            STELLAR_MANIFEST_CANONICAL_URL_OVERRIDE: `${baseUrl}${canonicalPath}`,
+          },
         );
         expect(result.ok).toBe(false);
         expect(result.output).toMatch(/not merged into develop/);
@@ -334,13 +334,9 @@ describe('Stellar deployment manifest', () => {
 
   it('accepts a merged canonical revision when --require-merged is set', async () => {
     const canonicalJson = `${JSON.stringify(pinned.manifest, null, 2)}\n`;
-    const canonicalPath = `/${pinned.source.commit}/canonical.json`;
+    const canonicalPath = '/manifest.json';
     const repoPath = `/repos/${pinned.source.repo}`;
     const comparePath = `${repoPath}/compare/develop...${pinned.source.commit}`;
-    const remotePinned = {
-      ...pinned,
-      source: { ...pinned.source, canonicalUrl: canonicalPath },
-    };
     await withCanonicalServer(
       {
         [canonicalPath]: canonicalJson,
@@ -348,11 +344,13 @@ describe('Stellar deployment manifest', () => {
         [comparePath]: JSON.stringify({ status: 'behind' }),
       },
       async (baseUrl) => {
-        remotePinned.source.canonicalUrl = `${baseUrl}${canonicalPath}`;
         const result = await runManifestCheckAsync(
-          remotePinned,
+          pinned,
           ['--verify-remote', '--require-merged'],
-          { GITHUB_API_URL: baseUrl },
+          {
+            GITHUB_API_URL: baseUrl,
+            STELLAR_MANIFEST_CANONICAL_URL_OVERRIDE: `${baseUrl}${canonicalPath}`,
+          },
         );
         expect(result.ok, result.output).toBe(true);
         expect(result.output).toContain('merged into default branch');

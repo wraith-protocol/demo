@@ -3,9 +3,9 @@
     "repo": "wraith-protocol/contracts",
     "ref": "feat/stellar-deployment-manifest",
     "path": "deployments/manifest.json",
-    "commit": "decda47e5438606e48a219ccc226877cbdb3fce2",
+    "commit": "f3d7ec6a1dbf044d76ba50a1505770bcedda7397",
     "manifestSha": "b3127b6f15f359eab26926125ec58e6961a4c22ecfb0349be197c72d72867b68",
-    "canonicalUrl": "https://raw.githubusercontent.com/wraith-protocol/contracts/decda47e5438606e48a219ccc226877cbdb3fce2/deployments/manifest.json"
+    "canonicalUrl": "https://raw.githubusercontent.com/wraith-protocol/contracts/f3d7ec6a1dbf044d76ba50a1505770bcedda7397/deployments/manifest.json"
   },
   "manifest": {
     "$schema": "./schema/v1.json",
