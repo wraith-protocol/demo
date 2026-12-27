@@ -3,6 +3,7 @@ import { Buffer } from 'buffer';
 
 import '@/i18n';
 import { installConsoleSecretGuard } from '@/lib/secretScan';
+import { syncStorageHealth } from '@/lib/storageResilience';
 import { StrictMode, useState, useMemo, type CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
 
@@ -102,6 +103,7 @@ function Providers({ children }: { children: React.ReactNode }) {
   );
 }
 installConsoleSecretGuard();
+syncStorageHealth();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

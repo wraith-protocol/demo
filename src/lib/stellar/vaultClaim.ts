@@ -26,7 +26,7 @@ import {
   isBoundedString,
   isFiniteTimestamp,
   readVersionedCollection,
-  writeVersioned,
+  tryWriteVersioned,
 } from '@/lib/versionedStorage';
 
 /** Scheme ID the stealth-vault contract announces deposits under (distinct from the direct-transfer scheme). */
@@ -98,11 +98,15 @@ function savePersistedRecipientVaultDeposits(
   networkPassphrase: string,
   deposits: PersistedRecipientVaultDeposit[],
 ): void {
-  writeVersioned(
-    storage,
-    recipientVaultStorageKey(sourceAddress, vaultContractId, networkPassphrase),
-    deposits,
-  );
+  try {
+    tryWriteVersioned(
+      storage,
+      recipientVaultStorageKey(sourceAddress, vaultContractId, networkPassphrase),
+      deposits,
+    );
+  } catch {
+    // Persisted discovery is best-effort; vault claiming should still work.
+  }
 }
 
 function browserStorage(): VaultStorage | null {

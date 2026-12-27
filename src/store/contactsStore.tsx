@@ -3,7 +3,7 @@ import {
   isBoundedString,
   isFiniteTimestamp,
   readVersionedCollection,
-  writeVersioned,
+  tryWriteVersioned,
 } from '../lib/versionedStorage';
 
 export interface Contact {
@@ -87,7 +87,7 @@ export function ContactsProvider({ children }: { children: ReactNode }) {
       const next = [...filtered, { address, name, addedAt: Date.now() }];
 
       // Use the new versioned writer
-      writeVersioned(localStorage, STORAGE_KEY, next);
+      tryWriteVersioned(localStorage, STORAGE_KEY, next);
 
       return next;
     });
@@ -101,7 +101,7 @@ export function ContactsProvider({ children }: { children: ReactNode }) {
       } catch {}
 
       const next = currentStore.filter((c) => c.address !== address);
-      writeVersioned(localStorage, STORAGE_KEY, next);
+      tryWriteVersioned(localStorage, STORAGE_KEY, next);
       return next;
     });
   }, []);

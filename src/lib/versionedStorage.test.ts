@@ -1,11 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CURRENT_STORAGE_VERSION,
   MAX_STORAGE_BYTES,
   readVersionedCollection,
   readVersionedValue,
+  tryWriteVersioned,
   writeVersioned,
 } from './versionedStorage';
+import { clearVolatileMemory, getStorageHealth, markStorageHealthy } from './storageResilience';
 
 class MemoryStorage implements Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> {
   private values = new Map<string, string>();
@@ -27,6 +29,12 @@ const isRecord = (value: unknown): value is { id: string } =>
   typeof value === 'object' && value !== null && typeof (value as { id?: unknown }).id === 'string';
 
 describe('versioned local storage', () => {
+  beforeEach(() => {
+    clearVolatileMemory();
+    markStorageHealthy();
+    vi.unstubAllGlobals();
+  });
+
   it('migrates a legacy collection and writes the current envelope', () => {
     const storage = new MemoryStorage();
     storage.setItem('items', JSON.stringify([{ id: 'legacy' }, { invalid: true }]));
@@ -55,6 +63,20 @@ describe('versioned local storage', () => {
 
     expect(readVersionedCollection(storage, 'items', isRecord)).toEqual([]);
     expect(storage.getItem('items')).toBeNull();
+  });
+
+  it('reports volatile health without throwing when a best-effort write is denied', () => {
+    const storage = {
+      getItem: () => null,
+      setItem: () => {
+        throw Object.assign(new Error('Quota exceeded'), { name: 'QuotaExceededError' });
+      },
+      removeItem: () => undefined,
+    };
+
+    expect(() => tryWriteVersioned(storage, 'items', [{ id: 'kept-in-memory' }])).not.toThrow();
+    expect(getStorageHealth().volatile).toBe(true);
+    expect(getStorageHealth().reason).toBe('quota');
   });
 
   it('migrates a legacy persisted record', () => {

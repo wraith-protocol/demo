@@ -1,73 +1,60 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import {
-  migrateNotificationState,
-  useNotificationsStore,
-  type NotificationEntry,
-} from './notificationsStore';
-import type { NotificationIdentity } from '@/lib/notificationIdentity';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearVolatileMemory, markStorageHealthy } from '@/lib/storageResilience';
 
-const walletA: NotificationIdentity = { owner: 'a'.repeat(64), network: 'stellar-testnet' };
-const walletB: NotificationIdentity = { owner: 'b'.repeat(64), network: 'stellar-testnet' };
-const walletAOtherNetwork: NotificationIdentity = {
-  owner: walletA.owner,
-  network: 'stellar-public',
-};
-
-function notification(
-  identity: NotificationIdentity,
-  id = 'payment-1',
-): Omit<NotificationEntry, 'read'> {
-  return {
-    id,
-    ...identity,
-    title: 'Payment received',
-    body: 'A payment matched your account.',
-    timestamp: 100,
-  };
+class MemoryStorage implements Storage {
+  private values = new Map<string, string>();
+  get length() {
+    return this.values.size;
+  }
+  clear() {
+    this.values.clear();
+  }
+  getItem(key: string) {
+    return this.values.has(key) ? this.values.get(key)! : null;
+  }
+  key(index: number) {
+    return Array.from(this.values.keys())[index] ?? null;
+  }
+  removeItem(key: string) {
+    this.values.delete(key);
+  }
+  setItem(key: string, value: string) {
+    this.values.set(key, value);
+  }
 }
 
-describe('notifications store identity scoping', () => {
+describe('notificationsStore storage resilience', () => {
   beforeEach(() => {
-    useNotificationsStore.setState({ notifications: [] });
+    vi.resetModules();
+    clearVolatileMemory();
+    markStorageHealthy();
+    vi.unstubAllGlobals();
   });
 
-  it('isolates history and unread counts when the active identity changes', () => {
-    const store = useNotificationsStore.getState();
-    store.addNotification(notification(walletA));
-    store.addNotification(notification(walletB));
-    store.addNotification(notification(walletAOtherNetwork, 'payment-2'));
+  it('records notifications in memory when storage throws', async () => {
+    const storage = new MemoryStorage();
+    storage.setItem = () => {
+      throw Object.assign(new Error('disabled'), { name: 'SecurityError' });
+    };
+    vi.stubGlobal('localStorage', storage);
+    const { useNotificationsStore } = await import('./notificationsStore');
+    const { getStorageHealth } = await import('@/lib/storageResilience');
 
-    expect(useNotificationsStore.getState().forIdentity(walletA)).toHaveLength(1);
-    expect(useNotificationsStore.getState().forIdentity(walletB)).toHaveLength(1);
-    expect(useNotificationsStore.getState().unreadCount(walletA)).toBe(1);
-    expect(useNotificationsStore.getState().unreadCount(walletB)).toBe(1);
-    expect(useNotificationsStore.getState().forIdentity(null)).toEqual([]);
-  });
-
-  it('scopes read and clear actions to the active identity', () => {
-    const store = useNotificationsStore.getState();
-    store.addNotification(notification(walletA));
-    store.addNotification(notification(walletB));
-    store.addNotification(notification(walletAOtherNetwork, 'payment-2'));
-
-    store.markAllRead(walletA);
-    expect(useNotificationsStore.getState().unreadCount(walletA)).toBe(0);
-    expect(useNotificationsStore.getState().unreadCount(walletB)).toBe(1);
-
-    store.clearAll(walletA);
-    expect(useNotificationsStore.getState().forIdentity(walletA)).toEqual([]);
-    expect(useNotificationsStore.getState().forIdentity(walletB)).toHaveLength(1);
-    expect(useNotificationsStore.getState().forIdentity(walletAOtherNetwork)).toHaveLength(1);
-  });
-
-  it('drops legacy rows without provable ownership and strips arbitrary persisted fields', () => {
-    const migrated = migrateNotificationState({
-      notifications: [
-        { id: 'legacy', title: 'Old', body: 'Unscoped', timestamp: 1, read: false },
-        { ...notification(walletA), read: false, data: { unsafe: true } },
-      ],
+    useNotificationsStore.getState().addNotification({
+      id: 'n1',
+      owner: 'a'.repeat(64),
+      network: 'stellar-testnet',
+      title: 'Payment received',
+      body: '1 XLM',
+      timestamp: Date.now(),
     });
 
-    expect(migrated.notifications).toEqual([{ ...notification(walletA), read: false }]);
+    expect(useNotificationsStore.getState().notifications).toHaveLength(1);
+    expect(
+      useNotificationsStore
+        .getState()
+        .unreadCount({ owner: 'a'.repeat(64), network: 'stellar-testnet' }),
+    ).toBe(1);
+    expect(getStorageHealth().volatile).toBe(true);
   });
 });

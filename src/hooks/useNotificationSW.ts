@@ -155,7 +155,13 @@ export function useNotificationSW(): UseNotificationSWReturn {
     subscribed: false,
     loading: true,
     error: null,
-    relayUrl: localStorage.getItem(STORAGE_KEY_RELAY_URL) || DEFAULT_RELAY_URL,
+    relayUrl: (() => {
+      try {
+        return localStorage.getItem(STORAGE_KEY_RELAY_URL) || DEFAULT_RELAY_URL;
+      } catch {
+        return DEFAULT_RELAY_URL;
+      }
+    })(),
     relayReachable: false,
   });
 
