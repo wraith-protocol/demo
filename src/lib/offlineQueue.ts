@@ -1,5 +1,10 @@
 import { transactionStorageError } from './appCompatibility';
 import {
+  OFFLINE_QUEUE_STORAGE_KEY as OFFLINE_QUEUE_STORAGE_KEY_CONST,
+  StoragePersistenceError,
+  reportStorageFailure,
+} from './storageResilience';
+import {
   isBoundedString,
   isFiniteTimestamp,
   readVersionedCollection,
@@ -31,7 +36,7 @@ import {
  *   `done` / `needs-review` / `conflict` / `failed` outcomes.
  */
 
-export const OFFLINE_QUEUE_STORAGE_KEY = 'wraith-offline-queue';
+export const OFFLINE_QUEUE_STORAGE_KEY = OFFLINE_QUEUE_STORAGE_KEY_CONST;
 
 /**
  * Hard cap on queue entries.
@@ -297,17 +302,33 @@ export function isOfflineEntry(value: unknown): value is OfflineQueueEntry {
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 export function loadOfflineQueue(storage: StorageLike): OfflineQueueEntry[] {
-  if (transactionStorageError()) return [];
-  return readVersionedCollection(storage, OFFLINE_QUEUE_STORAGE_KEY, isOfflineEntry);
+  const compatibilityError = transactionStorageError();
+  if (compatibilityError) {
+    reportStorageFailure(new Error(compatibilityError), 'load offline queue');
+    return [];
+  }
+  try {
+    return readVersionedCollection(storage, OFFLINE_QUEUE_STORAGE_KEY, isOfflineEntry);
+  } catch (error) {
+    reportStorageFailure(error, 'load offline queue');
+    return [];
+  }
 }
 
 export function saveOfflineQueue(storage: StorageLike, entries: OfflineQueueEntry[]): void {
-  const error = transactionStorageError();
-  if (error) throw new Error(error);
+  const compatibilityError = transactionStorageError();
+  if (compatibilityError) {
+    throw reportStorageFailure(new Error(compatibilityError), 'save offline queue');
+  }
   // Intentionally no truncation here: `addEntry` / `enforceQueueCap` own the
   // cap, and silently dropping the tail (usually the newest entry) is exactly
   // the data-loss bug this policy exists to prevent.
-  writeVersioned(storage, OFFLINE_QUEUE_STORAGE_KEY, entries);
+  try {
+    writeVersioned(storage, OFFLINE_QUEUE_STORAGE_KEY, entries);
+  } catch (error) {
+    if (error instanceof StoragePersistenceError) throw error;
+    throw reportStorageFailure(error, 'save offline queue');
+  }
 }
 
 /** Entries still awaiting reconciliation, oldest first. */

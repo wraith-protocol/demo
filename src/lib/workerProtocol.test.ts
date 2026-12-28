@@ -107,6 +107,27 @@ describe('workerProtocol', () => {
       });
     });
 
+    describe('SET_ACTIVE_NOTIFICATION_IDENTITY', () => {
+      it('accepts a scoped owner and network identity', () => {
+        const message = {
+          type: 'SET_ACTIVE_NOTIFICATION_IDENTITY',
+          identity: { owner: 'a'.repeat(64), network: 'stellar-testnet' },
+        };
+        expect(validateMainThreadMessage(message)).toEqual({ valid: true, data: message });
+      });
+
+      it.each([
+        ['missing owner', { network: 'stellar-testnet' }],
+        ['invalid owner', { owner: 'wallet-a', network: 'stellar-testnet' }],
+        ['invalid network', { owner: 'a'.repeat(64), network: 'unknown' }],
+        ['extra identity fields', { owner: 'a'.repeat(64), network: 'stellar-testnet', data: {} }],
+      ])('rejects %s', (_case, identity) => {
+        expect(
+          validateMainThreadMessage({ type: 'SET_ACTIVE_NOTIFICATION_IDENTITY', identity }),
+        ).toMatchObject({ valid: false });
+      });
+    });
+
     describe('RECOVER_SCAN_CURSOR', () => {
       it('validates correct RECOVER_SCAN_CURSOR message', () => {
         const msg: MainThreadMessage = {
@@ -518,12 +539,15 @@ describe('workerProtocol', () => {
           payload: {
             version: 1,
             id: 'notif-123',
+            owner: 'a'.repeat(64),
+            network: 'stellar-testnet',
             title: 'Payment Received',
             body: 'You received 10 XLM',
             amount: '10',
             asset: 'XLM',
             url: '/notifications',
           },
+          timestamp: 1234,
         };
         const result = validateWorkerMessage(msg);
         expect(result.valid).toBe(true);
@@ -539,10 +563,13 @@ describe('workerProtocol', () => {
           payload: {
             version: 1,
             id: 'notif-123',
+            owner: 'a'.repeat(64),
+            network: 'stellar-testnet',
             title: 'Payment Received',
             body: 'You received 10 XLM',
             url: '/notifications',
           },
+          timestamp: 1234,
         };
         const result = validateWorkerMessage(msg);
         expect(result.valid).toBe(false);
@@ -571,11 +598,36 @@ describe('workerProtocol', () => {
           payload: {
             version: 1,
             id: 'notif-123',
+            owner: 'a'.repeat(64),
+            network: 'stellar-testnet',
             title: 'Payment Received',
             body: 'You received 10 XLM',
             url: '/notifications',
           },
           extra: 'field',
+        };
+        const result = validateWorkerMessage(msg);
+        expect(result.valid).toBe(false);
+        if (!result.valid) {
+          expect(result.reason).toContain('extra fields');
+        }
+      });
+
+      it('rejects arbitrary data inside a WRAITH_NOTIFICATION payload', () => {
+        const msg = {
+          type: 'WRAITH_NOTIFICATION',
+          channel: 'wraith-notifications',
+          payload: {
+            version: 1,
+            id: 'notif-123',
+            owner: 'a'.repeat(64),
+            network: 'stellar-testnet',
+            title: 'Payment Received',
+            body: 'You received 10 XLM',
+            url: '/notifications',
+            data: { admin: true },
+          },
+          timestamp: 1234,
         };
         const result = validateWorkerMessage(msg);
         expect(result.valid).toBe(false);

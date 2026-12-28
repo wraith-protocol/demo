@@ -3,7 +3,7 @@ import {
   isBoundedString,
   isFiniteTimestamp,
   readVersionedCollection,
-  writeVersioned,
+  tryWriteVersioned,
 } from '../lib/versionedStorage';
 
 export interface TemplateRow {
@@ -231,7 +231,7 @@ export function SplitTemplatesProvider({ children }: { children: ReactNode }) {
         );
       } catch {}
       const next = [...currentStore, newTemplate];
-      writeVersioned(localStorage, STORAGE_KEY, next);
+      tryWriteVersioned(localStorage, STORAGE_KEY, next);
       return next;
     });
     return newTemplate;
@@ -251,7 +251,7 @@ export function SplitTemplatesProvider({ children }: { children: ReactNode }) {
       const next = currentStore.map((t) =>
         t.id === id ? { ...t, name, updatedAt: Date.now() } : t,
       );
-      writeVersioned(localStorage, STORAGE_KEY, next);
+      tryWriteVersioned(localStorage, STORAGE_KEY, next);
       return next;
     });
   };
@@ -268,7 +268,7 @@ export function SplitTemplatesProvider({ children }: { children: ReactNode }) {
         );
       } catch {}
       const next = currentStore.filter((t) => t.id !== id);
-      writeVersioned(localStorage, STORAGE_KEY, next);
+      tryWriteVersioned(localStorage, STORAGE_KEY, next);
       return next;
     });
   };
@@ -296,7 +296,7 @@ export function SplitTemplatesProvider({ children }: { children: ReactNode }) {
         updatedAt: now,
       };
       const next = [...currentStore, copy];
-      writeVersioned(localStorage, STORAGE_KEY, next);
+      tryWriteVersioned(localStorage, STORAGE_KEY, next);
       return next;
     });
   };
@@ -316,7 +316,7 @@ export function SplitTemplatesProvider({ children }: { children: ReactNode }) {
     // Throws on invalid JSON / shape (see resolveTemplateImport) so the
     // caller can show a real error instead of a silent no-op.
     const result = resolveTemplateImport(templates, json, overwriteConflicts);
-    writeVersioned(localStorage, STORAGE_KEY, result.next);
+    tryWriteVersioned(localStorage, STORAGE_KEY, result.next);
     setTemplates(result.next);
     return { imported: result.imported, skipped: result.skipped, conflicts: result.conflicts };
   };

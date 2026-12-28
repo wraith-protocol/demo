@@ -3,7 +3,7 @@ import {
   isBoundedString,
   isFiniteTimestamp,
   readVersionedCollection,
-  writeVersioned,
+  tryWriteVersioned,
 } from '../lib/versionedStorage';
 
 export interface NameHistoryEntry {
@@ -47,7 +47,7 @@ export function NameHistoryProvider({ children }: { children: ReactNode }) {
 
   // Save history to localStorage when it changes
   useEffect(() => {
-    writeVersioned(localStorage, STORAGE_KEY, history);
+    tryWriteVersioned(localStorage, STORAGE_KEY, history);
   }, [history]);
 
   const addToHistory = (address: string, name?: string) => {

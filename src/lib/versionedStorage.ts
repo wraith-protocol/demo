@@ -1,3 +1,5 @@
+import { reportStorageFailure } from './storageResilience';
+
 export const CURRENT_STORAGE_VERSION = 1;
 export const MAX_STORAGE_BYTES = 100_000;
 export const MAX_COLLECTION_ITEMS = 500;
@@ -114,10 +116,20 @@ export function readVersionedValue<T>(
   }
 }
 
+export function serializeVersionedValue<T>(data: T): string {
+  return JSON.stringify({ version: CURRENT_STORAGE_VERSION, data });
+}
+
+/** Throwing writer used by callers that must know whether persistence succeeded. */
 export function writeVersioned<T>(storage: StorageLike, key: string, data: T): void {
+  storage.setItem(key, serializeVersionedValue(data));
+}
+
+/** Best-effort writer for non-critical stores; surfaces denial via volatile health. */
+export function tryWriteVersioned<T>(storage: StorageLike, key: string, data: T): void {
   try {
-    storage.setItem(key, JSON.stringify({ version: CURRENT_STORAGE_VERSION, data }));
-  } catch {
-    // A full or disabled localStorage must not break application state updates.
+    writeVersioned(storage, key, data);
+  } catch (error) {
+    reportStorageFailure(error, `write ${key}`);
   }
 }

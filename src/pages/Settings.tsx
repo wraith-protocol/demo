@@ -13,6 +13,8 @@ import {
   bytesToHex,
 } from '@/lib/stellar/recoveryKit';
 import { useNotificationSW } from '@/hooks/useNotificationSW';
+import { useStorageHealth } from '@/hooks/useStorageHealth';
+import { safeLocalStorageSetItem, syncStorageHealth } from '@/lib/storageResilience';
 import { DEFAULT_RELAY_URL } from '@/lib/pushRelay';
 import { LocalDataInventorySection } from '@/components/LocalDataInventorySection';
 
@@ -59,6 +61,7 @@ export default function Settings() {
   const { preference, setThemePreference } = useTheme();
   const { strategy, setStrategy } = useScanStrategy();
   const { chain } = useChain();
+  const storageHealth = useStorageHealth();
   const {
     evmKeys,
     evmMetaAddress,
@@ -86,12 +89,20 @@ export default function Settings() {
 
   // Scanning Strategy State
   const [scanningStrategy, setScanningStrategy] = useState<ScanningStrategy>(() => {
-    const saved = localStorage.getItem('wraith-scanning-strategy');
-    return (saved as ScanningStrategy) || 'balanced';
+    try {
+      const saved = localStorage.getItem('wraith-scanning-strategy');
+      return (saved as ScanningStrategy) || 'balanced';
+    } catch {
+      return 'balanced';
+    }
   });
 
   useEffect(() => {
-    localStorage.setItem('wraith-scanning-strategy', scanningStrategy);
+    try {
+      safeLocalStorageSetItem('wraith-scanning-strategy', scanningStrategy);
+    } catch {
+      // Volatile mode: keep the in-memory selection usable and surface status below.
+    }
   }, [scanningStrategy]);
 
   // Export State
@@ -303,6 +314,14 @@ export default function Settings() {
   const handleSubscribe = async () => {
     setPushMessage(null);
 
+    if (chain !== 'stellar') {
+      setPushMessage({
+        type: 'error',
+        text: 'Web Push alerts are currently available only on the Stellar network.',
+      });
+      return;
+    }
+
     if (!activeMetaAddress) {
       setPushMessage({
         type: 'error',
@@ -331,6 +350,14 @@ export default function Settings() {
 
   const handleUnsubscribe = async () => {
     setPushMessage(null);
+
+    if (chain !== 'stellar') {
+      setPushMessage({
+        type: 'error',
+        text: 'Switch to Stellar to manage its Web Push subscription.',
+      });
+      return;
+    }
 
     if (!activeMetaAddress) {
       setPushMessage({
@@ -429,6 +456,50 @@ export default function Settings() {
           </button>
         </div>
       )}
+
+      {/* Storage health / volatile mode */}
+      <div
+        data-testid="storage-health"
+        className={`flex flex-col gap-3 border p-5 ${
+          storageHealth.volatile
+            ? 'border-amber-500/40 bg-amber-500/10'
+            : 'border-outline-variant bg-surface-container'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-3">
+          <span className="font-mono text-[10px] uppercase tracking-widest text-on-surface">
+            Storage
+          </span>
+          <span
+            className={`font-mono text-[10px] font-bold uppercase tracking-wider ${
+              storageHealth.volatile ? 'text-amber-400' : 'text-tertiary'
+            }`}
+          >
+            {storageHealth.volatile ? 'Volatile mode' : 'Persistent'}
+          </span>
+        </div>
+        <p className="font-body text-xs leading-relaxed text-on-surface-variant">
+          {storageHealth.volatile
+            ? storageHealth.message
+            : 'Activity, notifications, and offline queue items are persisted in this browser when storage is available.'}
+        </p>
+        {storageHealth.volatile && (
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                syncStorageHealth();
+              }}
+              className="h-9 border border-amber-500/40 bg-surface px-4 font-heading text-[11px] font-semibold uppercase tracking-widest text-amber-400 hover:bg-amber-500/20"
+            >
+              Retry storage
+            </button>
+            <span className="self-center font-mono text-[10px] text-on-surface-variant">
+              Existing in-memory data stays usable; retry to save it once storage is restored.
+            </span>
+          </div>
+        )}
+      </div>
 
       {/* Export Recovery Kit */}
       <fieldset className="flex flex-col gap-4 border border-outline-variant bg-surface-container p-5">
@@ -812,7 +883,7 @@ export default function Settings() {
             {!pushState.subscribed ? (
               <button
                 onClick={handleSubscribe}
-                disabled={!activeMetaAddress || isSubscribing}
+                disabled={chain !== 'stellar' || !activeMetaAddress || isSubscribing}
                 className="h-11 flex-1 bg-primary px-5 font-heading text-xs font-semibold uppercase tracking-widest text-surface transition-colors hover:brightness-110 disabled:opacity-30"
               >
                 {isSubscribing ? t('stellar.subscribing') : t('stellar.subscribeToAlerts')}
@@ -820,7 +891,7 @@ export default function Settings() {
             ) : (
               <button
                 onClick={handleUnsubscribe}
-                disabled={isUnsubscribing}
+                disabled={chain !== 'stellar' || isUnsubscribing}
                 className="h-11 flex-1 border border-error/40 bg-surface px-5 font-heading text-xs font-semibold uppercase tracking-widest text-error transition-colors hover:bg-error/10 disabled:opacity-30"
               >
                 {isUnsubscribing ? t('stellar.unsubscribing') : t('stellar.unsubscribe')}
