@@ -242,8 +242,16 @@ describe('Stellar deployment manifest', () => {
     expect(getStellarContractId('names', 'testnet')).toBe(NAMES_TESTNET);
   });
 
-  it('fails closed for a contract the pinned canonical record marks undeployed', () => {
-    expect(() => getStellarContractId('registry', 'testnet')).toThrow(/not deployed/);
+  it('matches registry availability to the pinned canonical record', () => {
+    const canonical = canonicalStellarTable(pinned.manifest);
+    if (canonical.testnet.registry) {
+      expect(getStellarContractId('registry', 'testnet')).toBe(canonical.testnet.registry);
+    } else {
+      // Pinned canonical record marks registry undeployed: fail closed.
+      // If a future pinned record deploys registry, the missing-contract case
+      // remains covered by the explicit incomplete-fixture tests below.
+      expect(() => getStellarContractId('registry', 'testnet')).toThrow(/not deployed/);
+    }
   });
 
   it('only lists contract addresses the SDK accepts', () => {
