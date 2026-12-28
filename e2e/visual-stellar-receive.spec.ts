@@ -22,6 +22,12 @@ for (const theme of ['light', 'dark'] as const) {
     await openVisualMobileMenu(page);
     await expect(page.getByRole('button', { name: 'Connect Freighter' })).toBeVisible();
     await closeVisualMobileMenu(page);
+    await expect(
+      page.getByText(
+        'Connect your Freighter wallet to scan for incoming stealth transfers on Stellar.',
+      ),
+    ).toBeVisible();
+    await expect(page.getByRole('status', { name: 'Loading page' })).toBeHidden();
     await captureVisual(page, `stellar-receive-disconnected-${theme}`);
   });
 

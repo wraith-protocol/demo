@@ -17,7 +17,6 @@ import {
 import { STELLAR_NETWORK } from '@/config';
 import { getStellarContractId } from '@/lib/stellar/deployments';
 import { fetchWithRetry, withRetry, type RetryOptions } from '@/lib/stellar/retry';
-import { STELLAR_ANNOUNCER_CONTRACT } from '@/lib/stellar/constants';
 import { buildStellarSendIntent, fingerprintIntent, type TransactionIntent } from '@/lib/txIntent';
 
 const CONTRACT_ERROR_PATTERN = /Error\(Contract, #(\d+)\)/;
@@ -109,6 +108,7 @@ export async function simulateStellarSendAnnouncement(
   params: SimulateStellarSendParams,
   opts?: Pick<RetryOptions, 'signal' | 'onRetry'>,
 ) {
+  const announcerContract = getStellarContractId('announcer');
   const decoded = decodeStealthMetaAddress(params.recipient);
   const result = generateStealthAddress(decoded.spendingPubKey, decoded.viewingPubKey);
 
@@ -147,7 +147,7 @@ export async function simulateStellarSendAnnouncement(
     memo: params.memo,
     sequence: accountData.sequence,
     operation: stealthExists ? 'payment' : params.asset === 'XLM' ? 'createAccount' : 'payment',
-    announcerContract: STELLAR_ANNOUNCER_CONTRACT,
+    announcerContract,
     schemeId: String(SCHEME_ID),
     ephemeralPubKey: ephemeralPubKeyHex,
     viewTag: result.viewTag,
@@ -159,7 +159,7 @@ export async function simulateStellarSendAnnouncement(
     networkPassphrase,
   })
     .addOperation(
-      new Contract(STELLAR_ANNOUNCER_CONTRACT).call(
+      new Contract(announcerContract).call(
         'announce',
         nativeToScVal(SCHEME_ID, { type: 'u32' }),
         new Address(result.stealthAddress).toScVal(),

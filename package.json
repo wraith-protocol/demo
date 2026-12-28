@@ -37,7 +37,10 @@
     "test:a11y": "playwright test tests/a11y/",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build",
-    "test-storybook": "test-storybook"
+    "test-storybook": "test-storybook",
+    "check:stellar-manifest": "node scripts/check-stellar-deployment-manifest.mjs",
+    "check:stellar-manifest:remote": "node scripts/check-stellar-deployment-manifest.mjs --verify-remote",
+    "regenerate:stellar-manifest": "node scripts/regenerate-stellar-manifest-pin.mjs"
   },
   "dependencies": {
     "@albedo-link/intent": "^0.13.0",
