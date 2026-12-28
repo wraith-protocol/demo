@@ -1,7 +1,8 @@
 // Compatibility coverage for the transitive dependency overrides in
-// package.json. The global `ws`, `image-size` and `toml` overrides were
-// replaced with path-scoped overrides because they forced consumers onto a
-// version outside the major range they declare:
+// package.json. The unscoped `ws` override was replaced with version-scoped
+// (`^7` / `^8`) overrides, while the unscoped `image-size` and `toml` overrides
+// were replaced with path-scoped overrides, because an unscoped override forced
+// consumers onto a version outside the major range they declare:
 //
 //   - `@stellar/stellar-sdk` declares `toml: ^3` but needs a patched major 5.
 //   - `metro` declares `image-size: ^1` but needs a patched major 2.

@@ -16,6 +16,7 @@ import { useNotificationSW } from '@/hooks/useNotificationSW';
 import { useStorageHealth } from '@/hooks/useStorageHealth';
 import { safeLocalStorageSetItem, syncStorageHealth } from '@/lib/storageResilience';
 import { DEFAULT_RELAY_URL } from '@/lib/pushRelay';
+import { LocalDataInventorySection } from '@/components/LocalDataInventorySection';
 
 type ScanningStrategy = 'fast' | 'balanced' | 'full';
 
@@ -918,6 +919,8 @@ export default function Settings() {
           </p>
         )}
       </fieldset>
+
+      <LocalDataInventorySection />
     </section>
   );
 }

@@ -33,6 +33,11 @@ All critical and high findings have been remediated. The critical
 removed by patched overrides, including a CommonJS backport for
 `decode-uri-component`.
 
+Follow-up: new upstream advisories for `cross-spawn`, `react-router`, and `ws`
+were patched in the same way (direct router upgrade plus version-scoped and
+unscoped overrides). `pnpm audit:gate` reports **0 critical, 0 high, 18 moderate,
+3 low** after the follow-up.
+
 ## How to run the audit
 
 ```bash
@@ -53,7 +58,7 @@ findings; `scripts/audit-gate.test.mjs` guards that regression.
 
 | Package                      | From              | To                | Why                                                    |
 | ---------------------------- | ----------------- | ----------------- | ------------------------------------------------------ |
-| `react-router-dom`           | `^7.6.0`          | `^7.18.4`         | Resolves the `react-router` advisories.                |
+| `react-router-dom`           | `^7.6.0`          | `^7.18.8`         | Resolves the `react-router` advisories.                |
 | `@stellar/stellar-sdk`       | `^13.1.0`         | `^13.3.0`         | Latest patched 13.x; avoids a breaking major API jump. |
 | `@ckb-ccc/ccc`               | `^1.1.25`         | `^1.3.6`          | Patched 1.x line (CKB).                                |
 | `wagmi`                      | `^2.14.0`         | `^2.19.5`         | Latest 2.x (RainbowKit 2.x is not compatible with v3). |
@@ -92,11 +97,16 @@ Overrides that cross a declared major range are scoped to the single path that
 needs them with pnpm's `parent>child` syntax, so they cannot silently change a
 different consumer:
 
-- **`ws` stays on the major each consumer declares.** The `^7` consumers
-  (`jayson`, `metro`, `react-native`, `@react-native/dev-middleware`,
-  `react-devtools-core`, `@walletconnect/jsonrpc-ws-connection`) resolve to the
-  patched `7.5.13` from their own range. Only the exact/tilde-pinned `ws` 8
-  consumers (`engine.io-client`, `ethers`, `viem`) are bumped, within major 8.
+- **`ws` stays on the major each consumer declares.** Version-scoped overrides
+  resolve `ws@^7.0.0` to `7.5.16` and `ws@^8.0.0` to `8.23.4`, keeping both
+  majors on patched releases without forcing any consumer across its declared
+  range. This covers the `ws` 7 tooling consumers (`jayson`, `metro`,
+  `react-native`, and related React Native packages) as well as the `ws` 8
+  consumers.
+- **`cross-spawn` is forced to `7.1.2`.** The finding reaches production
+  through React Native tooling pulled in by the Solana mobile wallet adapter.
+  The override stays within major 7 and picks up the Windows command-handling
+  fixes for GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, and GHSA-w3gc-668g-rf8f.
 - **`image-size` has no patched release inside the major the consumer
   declares** (`image-size` 1.x), so that override does cross a major. It is
   scoped to `metro`, and `scripts/dependency-compatibility.test.mjs` exercises
