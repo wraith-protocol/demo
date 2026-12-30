@@ -97,6 +97,14 @@
     "recipientPlaceholder": "st:xlm:...",
     "validMetaAddressError": "Ingresa una meta-dirección Stellar válida (st:xlm:...)"
   },
+  "amount": {
+    "empty": "Ingresa un monto.",
+    "invalid": "Ingresa el monto como un número decimal simple, p. ej. 1.5.",
+    "negative": "El monto no puede ser negativo.",
+    "precision": "{{unit}} admite como máximo {{decimals}} decimales.",
+    "belowMinimum": "El monto mínimo es {{min}} {{unit}}.",
+    "overflow": "El monto es demasiado grande. El máximo es {{max}} {{unit}}."
+  },
   "solana": {
     "network": "Solana Devnet / SOL",
     "sendTitle": "Enviar",

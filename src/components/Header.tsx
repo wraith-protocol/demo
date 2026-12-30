@@ -9,6 +9,7 @@ import { PrivacyPostureChip } from './PrivacyPostureChip';
 import { useTheme } from '@/context/ThemeContext';
 import { useNotificationsStore } from '@/stores/notificationsStore';
 import { useStealthKeys } from '@/context/StealthKeysContext';
+import { useActiveNotificationIdentity } from '@/hooks/useActiveNotificationIdentity';
 
 const INSTALL_PROMPT_DISMISSED_KEY = 'wraith:pwa-install-dismissed';
 
@@ -23,7 +24,8 @@ export function Header() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const { theme, toggleTheme } = useTheme();
-  const unreadCount = useNotificationsStore((state) => state.unreadCount());
+  const notificationIdentity = useActiveNotificationIdentity();
+  const unreadCount = useNotificationsStore((state) => state.unreadCount(notificationIdentity));
   const { isRecoveryMode } = useStealthKeys();
 
   useEffect(() => {

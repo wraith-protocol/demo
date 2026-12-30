@@ -138,6 +138,14 @@
     "relayUrlUpdated": "Relay URL updated. Test connectivity to verify.",
     "relayTestFailed": "Failed to test relay connectivity."
   },
+  "amount": {
+    "empty": "Enter an amount.",
+    "invalid": "Enter the amount as a plain decimal number, e.g. 1.5.",
+    "negative": "Amount cannot be negative.",
+    "precision": "{{unit}} supports at most {{decimals}} decimal places.",
+    "belowMinimum": "Minimum amount is {{min}} {{unit}}.",
+    "overflow": "Amount is too large. Maximum is {{max}} {{unit}}."
+  },
   "solana": {
     "network": "Solana Devnet / SOL",
     "sendTitle": "Send",

@@ -28,6 +28,12 @@ import {
   pruneNotificationIds,
   releaseNotificationId,
 } from './notificationStore';
+import {
+  createActiveNotificationIdentitiesStore,
+  getActiveNotificationIdentity,
+  setActiveNotificationIdentity,
+} from './activeNotificationIdentityStore';
+import { validateMainThreadMessage } from '../lib/workerProtocol';
 
 declare const self: ServiceWorkerGlobalScope;
 
@@ -142,7 +148,7 @@ registerRoute(
 // (merged from src/sw/stellar-notification-sw.ts)
 
 const DB_NAME = 'wraith-stellar-notifications';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const STORE_NAME = 'viewing-keys';
 const SYNC_TAG = 'stellar-payment-scan';
 const SYNC_INTERVAL_MINUTES = 15;
@@ -193,6 +199,7 @@ function openDB(): Promise<IDBDatabase> {
         store.createIndex('timestamp', 'timestamp', { unique: false });
       }
       createNotificationStore(db);
+      createActiveNotificationIdentitiesStore(db);
     };
   });
 }
@@ -405,7 +412,30 @@ self.addEventListener('notificationclick', (event) => {
 // ── Message handler ────────────────────────────────────────────────────────────
 
 self.addEventListener('message', (event) => {
-  const { type, publicKey } = event.data;
+  const { type, publicKey } = event.data ?? {};
+
+  if (type === 'SET_ACTIVE_NOTIFICATION_IDENTITY') {
+    const validation = validateMainThreadMessage(event.data);
+    if (!validation.valid || validation.data.type !== 'SET_ACTIVE_NOTIFICATION_IDENTITY') {
+      console.warn('[app-sw] Ignored invalid active notification identity message');
+      return;
+    }
+    const source = event.source as Client | null;
+    if (!source?.id) {
+      console.warn('[app-sw] Ignored invalid active notification identity');
+      return;
+    }
+    event.waitUntil(
+      openDB().then(async (db) => {
+        try {
+          await setActiveNotificationIdentity(db, source.id, validation.data.identity);
+        } finally {
+          db.close();
+        }
+      }),
+    );
+    return;
+  }
 
   const forbidden = findSpendingSecretField(event.data);
   if (forbidden) {
@@ -647,7 +677,8 @@ async function broadcastToClients(payload: ValidatedPushPayload, timestamp: numb
     client.postMessage({
       type: 'WRAITH_NOTIFICATION',
       channel: 'wraith-notifications',
-      payload: { ...payload, timestamp },
+      payload,
+      timestamp,
     });
   }
 }
@@ -663,6 +694,20 @@ self.addEventListener('push', (event: PushEvent) => {
           {
             claim: (id) => claimNotificationId(db, id),
             release: (id) => releaseNotificationId(db, id),
+            getActiveIdentity: async () => {
+              const clients = await self.clients.matchAll({
+                type: 'window',
+                includeUncontrolled: true,
+              });
+              const focused = clients.filter(
+                (client): client is WindowClient =>
+                  client.url.startsWith(self.location.origin) && client.focused,
+              );
+              return getActiveNotificationIdentity(
+                db,
+                focused.map((client) => client.id),
+              );
+            },
             show: (presentation: NotificationPresentation) =>
               self.registration.showNotification(presentation.title, {
                 body: presentation.body,
@@ -675,6 +720,8 @@ self.addEventListener('push', (event: PushEvent) => {
           },
         );
         if (result === 'rejected') console.warn('[app-sw] Rejected invalid push payload');
+        if (result === 'inactive')
+          console.info('[app-sw] Suppressed notification for inactive identity');
         if (result === 'duplicate') console.log('[app-sw] Skipped duplicate notification');
         if (result === 'delivered') await pruneNotificationIds(db);
       } finally {

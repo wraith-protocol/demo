@@ -3,6 +3,17 @@ import {
   assertTransactionCompatible,
   transactionBlockReason,
 } from '@/lib/transactionActivity';
+import {
+  StoragePersistenceError,
+  captureLocalStorageBufferState,
+  isVolatileStorageMode,
+  reportStorageFailure,
+  restoreLocalStorageBufferState,
+  safeLocalStorageGetItem,
+  safeLocalStorageSetItem,
+} from '@/lib/storageResilience';
+import { serializeVersionedValue } from '@/lib/versionedStorage';
+import { transactionStorageError } from '@/lib/appCompatibility';
 import { create } from 'zustand';
 import {
   addEntry,
@@ -10,7 +21,7 @@ import {
   enforceQueueCap,
   isOfflineEntry,
   loadOfflineQueue,
-  saveOfflineQueue,
+  OFFLINE_QUEUE_STORAGE_KEY,
   type OfflineEntryPayload,
   type OfflineQueueEntry,
   type OfflineWorkKind,
@@ -68,7 +79,13 @@ function readStoredEntries(): OfflineQueueEntry[] {
   const storage = storageOrNull();
   if (!storage) return [];
   try {
-    const entries = loadOfflineQueue(storage);
+    const pending = safeLocalStorageGetItem(OFFLINE_QUEUE_STORAGE_KEY);
+    if (pending === null) return [];
+    const entries = loadOfflineQueue({
+      getItem: () => pending,
+      setItem: () => undefined,
+      removeItem: () => undefined,
+    });
     // Belt-and-braces: the loader already validates, but never let a bad
     // entry shape reach the store. Cap oversized (corrupt/legacy) state with
     // the same prune-oldest-terminal-first rule as live adds.
@@ -79,13 +96,13 @@ function readStoredEntries(): OfflineQueueEntry[] {
 }
 
 function persistEntries(entries: OfflineQueueEntry[]): void {
-  const storage = storageOrNull();
-  if (!storage) return;
-  try {
-    saveOfflineQueue(storage, entries);
-  } catch {
-    // A full or disabled localStorage must not break queue updates.
+  const compatibilityError = transactionStorageError();
+  if (compatibilityError) {
+    throw reportStorageFailure(new Error(compatibilityError), 'persist offline queue');
   }
+  // safeLocalStorageSetItem buffers failed writes and flushes them on recovery,
+  // so offline-queue removals/reconciliations survive a storage outage + retry.
+  safeLocalStorageSetItem(OFFLINE_QUEUE_STORAGE_KEY, serializeVersionedValue(entries));
 }
 
 function requestQueueSync(): void {
@@ -115,7 +132,20 @@ export const useOfflineQueueStore = create<OfflineQueueState>()((set, get) => ({
     const entry = createOfflineEntry(kind, payload);
     const result = addEntry(get().entries, entry);
     if (!result.accepted) return null;
-    persistEntries(result.entries);
+    if (isVolatileStorageMode()) return null;
+    const bufferBeforeWrite = captureLocalStorageBufferState(OFFLINE_QUEUE_STORAGE_KEY);
+    try {
+      persistEntries(result.entries);
+    } catch (error) {
+      // A failed enqueue must not be buffered for later flush: recovery would
+      // otherwise resurrect a payment intent the caller was told was not
+      // safely persisted. Removals/reconciliations keep their buffered writes.
+      restoreLocalStorageBufferState(OFFLINE_QUEUE_STORAGE_KEY, bufferBeforeWrite);
+      if (!(error instanceof StoragePersistenceError)) {
+        reportStorageFailure(error, 'persist offline queue');
+      }
+      return null;
+    }
     set({ entries: result.entries });
     requestQueueSync();
     return entry;
@@ -128,7 +158,11 @@ export const useOfflineQueueStore = create<OfflineQueueState>()((set, get) => ({
   remove: (id) =>
     set((state) => {
       const entries = state.entries.filter((e) => e.id !== id);
-      persistEntries(entries);
+      try {
+        persistEntries(entries);
+      } catch {
+        // Keep the in-memory removal; storage health surfaces the persistence issue.
+      }
       return { entries };
     }),
 
@@ -137,7 +171,11 @@ export const useOfflineQueueStore = create<OfflineQueueState>()((set, get) => ({
       const entries = state.entries.filter(
         (e) => e.status === 'queued' || e.status === 'syncing' || e.status === 'needs-review',
       );
-      persistEntries(entries);
+      try {
+        persistEntries(entries);
+      } catch {
+        // Keep the in-memory cleanup; storage health surfaces the persistence issue.
+      }
       return { entries };
     }),
 
@@ -159,7 +197,11 @@ export const useOfflineQueueStore = create<OfflineQueueState>()((set, get) => ({
           },
         },
       });
-      persistEntries(next);
+      try {
+        persistEntries(next);
+      } catch {
+        // Reconciled state remains in memory; persistence is best-effort here.
+      }
       set({ entries: next, lastReconciledAt: Date.now() });
     } finally {
       finishReconcile();
@@ -185,7 +227,11 @@ export const useOfflineQueueStore = create<OfflineQueueState>()((set, get) => ({
             }
           : e,
       );
-      persistEntries(failed);
+      try {
+        persistEntries(failed);
+      } catch {
+        // Best-effort persistence; state still updates in memory.
+      }
       set({ entries: failed });
       return { ok: false, error: `Chain ${payload.chain} is not supported yet.` };
     }
@@ -197,7 +243,11 @@ export const useOfflineQueueStore = create<OfflineQueueState>()((set, get) => ({
       const done = get().entries.map((e) =>
         e.id === id ? { ...e, status: 'done' as const, updatedAt: Date.now() } : e,
       );
-      persistEntries(done);
+      try {
+        persistEntries(done);
+      } catch {
+        // Best-effort persistence; do not hide the successful broadcast.
+      }
       set({ entries: done });
       try {
         useActivityStore.getState().updateStatus(payload.txHash, 'confirmed');
@@ -219,7 +269,11 @@ export const useOfflineQueueStore = create<OfflineQueueState>()((set, get) => ({
             }
           : e,
       );
-      persistEntries(conflicted);
+      try {
+        persistEntries(conflicted);
+      } catch {
+        // Best-effort persistence; state still updates in memory.
+      }
       set({ entries: conflicted });
       return { ok: false, error: reason };
     }
