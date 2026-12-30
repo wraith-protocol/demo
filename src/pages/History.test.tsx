@@ -15,12 +15,22 @@
  *    - Single-chain view: selecting a specific chain and clicking "Clear History" clears only that chain's
  *      entries for the connected wallet, preserving its other chains and other wallets.
  */
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import History from '@/pages/History';
 import { StellarWalletContext } from '@/context/StellarWalletContext';
 import { useActivityStore, type ActivityEntry } from '@/stores/activityStore';
+
+const { mockedScopes } = vi.hoisted(() => ({
+  mockedScopes: {
+    value: [] as Array<{ chain: string; wallet: string; network: string }>,
+  },
+}));
+
+vi.mock('@/hooks/useActivityWalletScopes', () => ({
+  useActivityWalletScopes: () => mockedScopes.value,
+}));
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 
@@ -59,6 +69,14 @@ function exportEntries(
 }
 
 function renderHistoryWithWallet(address: string | null = 'GALICE') {
+  mockedScopes.value = address
+    ? [
+      { chain: 'horizen', wallet: address, network: '2651420' },
+        { chain: 'stellar', wallet: address, network: 'Test SDF Network ; September 2015' },
+        { chain: 'solana', wallet: address, network: 'devnet' },
+        { chain: 'ckb', wallet: address, network: 'testnet' },
+      ]
+    : [];
   return render(
     <MemoryRouter>
       <StellarWalletContext.Provider
@@ -292,6 +310,32 @@ describe('History clearing helper (clearHistory store action)', () => {
     const { entries } = useActivityStore.getState();
     expect(entries).toHaveLength(1);
     expect(entries[0].id).toBe('tx-alice-1');
+  });
+
+  it('clears only the selected account and network', () => {
+    const { addEntry, clearHistory } = useActivityStore.getState();
+
+    addEntry(
+      makeEntry({
+        id: 'tx-ckb-testnet',
+        wallet: 'CKB_ALICE',
+        chain: 'ckb',
+        network: 'testnet',
+      }),
+    );
+    addEntry(
+      makeEntry({
+        id: 'tx-ckb-mainnet',
+        wallet: 'CKB_ALICE',
+        chain: 'ckb',
+        network: 'mainnet',
+      }),
+    );
+
+    clearHistory('ckb', 'CKB_ALICE', 'testnet');
+
+    const { entries } = useActivityStore.getState();
+    expect(entries.map((entry) => entry.id)).toEqual(['tx-ckb-mainnet']);
   });
 });
 

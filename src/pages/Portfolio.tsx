@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState } from '@/components/EmptyState';
-import { useStellarWallet } from '@/context/StellarWalletContext';
 import { useActivityStore } from '@/stores/activityStore';
+import { filterActivityByScopes } from '@/lib/activityScope';
+import { useActivityWalletScopes } from '@/hooks/useActivityWalletScopes';
 import {
   filterByWindow,
   calcAssetTotals,
@@ -188,16 +189,14 @@ const TIME_WINDOWS: { value: TimeWindow; label: string }[] = [
 
 export default function Portfolio() {
   const { t } = useTranslation();
-  const { address } = useStellarWallet();
+  const scopes = useActivityWalletScopes();
   const { entries } = useActivityStore();
 
   const [window, setWindow] = useState<TimeWindow>('30d');
 
-  // Wallet-scoped entries only
   const walletEntries = useMemo(() => {
-    if (!address) return [];
-    return entries.filter((e) => e.wallet === address);
-  }, [entries, address]);
+    return filterActivityByScopes(entries, scopes);
+  }, [entries, scopes]);
 
   // Time-filtered entries — all derived data flows from this
   const windowEntries = useMemo(
@@ -217,14 +216,14 @@ export default function Portfolio() {
   const hasData = windowEntries.length > 0;
 
   // ── Not connected ────────────────────────────────────────────────────────────
-  if (!address) {
+  if (scopes.length === 0) {
     return (
       <section className="flex flex-col gap-3">
         <h1 className="font-heading text-[28px] font-bold uppercase tracking-tight text-on-surface">
           {t('nav.portfolio')}
         </h1>
         <p className="font-body text-sm leading-relaxed text-on-surface-variant">
-          Connect your wallet to view your portfolio analytics.
+          Connect a wallet to view its portfolio analytics.
         </p>
       </section>
     );

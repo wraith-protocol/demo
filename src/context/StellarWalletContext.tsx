@@ -6,6 +6,7 @@ const CHANNEL_NAME = 'wraith:stellar-wallet';
 
 interface StellarWalletContextValue {
   address: string | null;
+  networkPassphrase: string | null;
   isConnected: boolean;
   isInstalled: boolean | null; // null while the initial extension check is in-flight
   isNetworkMismatch: boolean;
@@ -325,6 +326,7 @@ export function StellarWalletProvider({ children }: { children: React.ReactNode 
     <StellarWalletContext.Provider
       value={{
         address,
+        networkPassphrase: freighterPassphrase,
         isConnected,
         isInstalled,
         isNetworkMismatch,

@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ActivityRow } from '@/components/ActivityRow';
 import { EmptyState } from '@/components/EmptyState';
-import { useStellarWallet } from '@/context/StellarWalletContext';
 import {
   useActivityStore,
   type ActivityEntry,
@@ -10,6 +9,8 @@ import {
   type ActivityStatus,
 } from '@/stores/activityStore';
 import { downloadActivityCsv, downloadActivityJson } from '@/utils/activityExport';
+import { filterActivityByScopes } from '@/lib/activityScope';
+import { useActivityWalletScopes } from '@/hooks/useActivityWalletScopes';
 
 type HistoryChain = 'all' | 'horizen' | 'stellar' | 'solana' | 'ckb';
 
@@ -17,19 +18,21 @@ const CHAINS: HistoryChain[] = ['all', 'horizen', 'stellar', 'solana', 'ckb'];
 
 export default function History() {
   const navigate = useNavigate();
-  // Scope all reads to the connected wallet address so entries from other
-  // wallets/profiles are never visible or exportable from this session.
-  const { address } = useStellarWallet();
+  const scopes = useActivityWalletScopes();
   const { entries, clearHistory } = useActivityStore();
   const [filterKind, setFilterKind] = useState<ActivityKind | 'all'>('all');
   const [filterStatus, setFilterStatus] = useState<ActivityStatus | 'all'>('all');
   const [filterChain, setFilterChain] = useState<HistoryChain>('all');
 
-  // Only the entries that belong to the currently connected wallet.
   const walletEntries = useMemo(() => {
-    if (!address) return [];
-    return entries.filter((entry: ActivityEntry) => entry.wallet === address);
-  }, [entries, address]);
+    return filterActivityByScopes(entries, scopes);
+  }, [entries, scopes]);
+
+  const clearVisibleHistory = () => {
+    scopes
+      .filter((scope) => filterChain === 'all' || scope.chain === filterChain)
+      .forEach((scope) => clearHistory(scope.chain, scope.wallet, scope.network));
+  };
 
   const filteredEntries = useMemo(() => {
     return walletEntries
@@ -49,14 +52,14 @@ export default function History() {
     [filteredEntries],
   );
 
-  if (!address) {
+  if (scopes.length === 0) {
     return (
       <section className="flex flex-col gap-3">
         <h1 className="font-heading text-[28px] font-bold uppercase tracking-tight text-on-surface">
           Activity History
         </h1>
         <p className="font-body text-sm leading-relaxed text-on-surface-variant">
-          Connect your wallet to view and export your transaction history.
+          Connect a wallet to view and export its transaction history.
         </p>
       </section>
     );
@@ -75,8 +78,8 @@ export default function History() {
         </div>
         <button
           type="button"
-          onClick={() => clearHistory(filterChain, address)}
-          disabled={walletEntries.length === 0}
+          onClick={clearVisibleHistory}
+          disabled={walletEntries.length === 0 || scopes.length === 0}
           className="rounded-lg bg-surface-container px-4 py-2 font-mono text-xs uppercase tracking-widest text-on-surface transition-colors hover:bg-error/20 hover:text-error disabled:cursor-not-allowed disabled:opacity-40"
         >
           Clear History

@@ -788,6 +788,7 @@ export function StellarSend() {
         id: txHashHex,
         chain: 'stellar',
         wallet: address,
+        network: STELLAR_NETWORK.networkPassphrase,
         kind: 'stealth-send',
         direction: 'out',
         status: 'pending',

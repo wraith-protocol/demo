@@ -264,6 +264,7 @@ export function CkbSend() {
         id: result.txHash,
         chain: 'ckb',
         wallet: scope.account,
+        network: scope.network,
         kind: 'stealth-send',
         direction: 'out',
         status: result.status === 'confirmed' ? 'confirmed' : 'pending',

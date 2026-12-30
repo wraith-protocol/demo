@@ -4,12 +4,15 @@ import { useStellarWallet } from '@/context/StellarWalletContext';
 import { useActivityStore, ActivityKind, ActivityStatus } from '@/stores/activityStore';
 import { EmptyState } from '@/components/EmptyState';
 import { StellarLink } from '@/components/StellarLink';
+import { STELLAR_NETWORK } from '@/config';
+import { filterActivityByScopes } from '@/lib/activityScope';
 
 /** @deprecated Use the `/activity` page. Retained for existing imports. */
 export function StellarHistory() {
   const navigate = useNavigate();
-  const { address, isConnected } = useStellarWallet();
+  const { address, networkPassphrase, isConnected } = useStellarWallet();
   const { entries, clearHistory, pollPending } = useActivityStore();
+  const activeNetwork = networkPassphrase ?? STELLAR_NETWORK.networkPassphrase;
 
   const [filterKind, setFilterKind] = useState<ActivityKind | 'all'>('all');
   const [filterStatus, setFilterStatus] = useState<ActivityStatus | 'all'>('all');
@@ -17,15 +20,17 @@ export function StellarHistory() {
   // Poll for pending transactions on mount and every 10 seconds
   useEffect(() => {
     if (!address) return;
-    pollPending();
-    const interval = setInterval(pollPending, 10000);
+    pollPending(address, activeNetwork);
+    const interval = setInterval(() => pollPending(address, activeNetwork), 10000);
     return () => clearInterval(interval);
-  }, [address, pollPending]);
+  }, [address, activeNetwork, pollPending]);
 
   const walletEntries = useMemo(() => {
     if (!address) return [];
-    return entries.filter((e) => e.wallet === address && e.chain === 'stellar');
-  }, [entries, address]);
+    return filterActivityByScopes(entries, [
+      { chain: 'stellar', wallet: address, network: activeNetwork },
+    ]);
+  }, [entries, address, activeNetwork]);
 
   const filteredEntries = useMemo(() => {
     return walletEntries
@@ -62,7 +67,7 @@ export function StellarHistory() {
           </h1>
         </div>
         <button
-          onClick={() => clearHistory('stellar', address ?? '')}
+          onClick={() => clearHistory('stellar', address ?? '', activeNetwork)}
           className="rounded-lg bg-surface-container px-4 py-2 font-mono text-xs uppercase tracking-widest text-on-surface transition-colors hover:bg-error/20 hover:text-error"
         >
           Clear History

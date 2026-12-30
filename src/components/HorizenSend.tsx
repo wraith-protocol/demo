@@ -290,6 +290,7 @@ export function HorizenSend() {
         id: result.txHash,
         chain: 'horizen',
         wallet: scope.account,
+        network: scope.network,
         kind: 'stealth-send',
         direction: 'out',
         status: result.status === 'confirmed' ? 'confirmed' : 'pending',

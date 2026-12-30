@@ -482,6 +482,7 @@ export function StellarReceive() {
         id: txHashHex,
         chain: 'stellar',
         wallet: address,
+        network: STELLAR_NETWORK.networkPassphrase,
         kind: 'name-registration',
         direction: 'out',
         status: 'pending',

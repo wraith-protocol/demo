@@ -14,6 +14,7 @@ import { CopyButton } from '@/components/CopyButton';
 import { stellarTxUrl, stellarAddrUrl } from '@/lib/explorer';
 import { useActivityStore } from '@/stores/activityStore';
 import { useStellarWallet } from '@/context/StellarWalletContext';
+import { STELLAR_NETWORK } from '@/config';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 
 export interface StellarBatchWithdrawModalProps {
@@ -101,6 +102,7 @@ export function StellarBatchWithdrawModal({
         id: txHash,
         chain: 'stellar',
         wallet: walletAddress || '',
+        network: STELLAR_NETWORK.networkPassphrase,
         kind: 'withdrawal',
         direction: 'out',
         status: 'pending',
